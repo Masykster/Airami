@@ -1,0 +1,52 @@
+# Fly.io deployment manifest for Airami Realtime Web Platform (API + SvelteKit PWA).
+# Region `sin` (Singapore) gives the lowest latency for Indonesia & EMQX asia-southeast1.
+#
+# Quickstart:
+#   fly launch --no-deploy --copy-config
+#   fly volumes create airami_data --region sin --size 1
+#   fly secrets set AIRAMI_CONTROL_PASSWORD="..." AIRAMI_MQTT_HOST="..." AIRAMI_MQTT_USERNAME="..." AIRAMI_MQTT_PASSWORD="..."
+#   fly deploy
+#
+# Optional ML sidecar (deploy services/ml/Dockerfile as a private Fly app `airami-ml`):
+#   fly secrets set AIRAMI_ML_URL="http://airami-ml.internal:8001"
+
+app = "airami-web"
+primary_region = "sin"
+
+[build]
+  dockerfile = "services/api/Dockerfile"
+
+[env]
+  AIRAMI_BIND = "0.0.0.0:8080"
+  AIRAMI_DB_PATH = "/data/airami.db"
+  AIRAMI_DATASET_PATH = "/data/dataset.csv"
+  AIRAMI_WEB_DIST = "/srv/web"
+  AIRAMI_ML_URL = "http://airami-ml.internal:8001"
+  AIRAMI_MQTT_PORT = "8883"
+  AIRAMI_MQTT_DEVICE = "esp32-lab-01"
+  AIRAMI_MQTT_TLS = "true"
+  AIRAMI_SIM_AUTOSTART = "false"
+  RUST_LOG = "info,airami_api=info"
+
+[[mounts]]
+  source = "airami_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Keep the machine running 24/7 so the MQTT subscriber never misses ESP32 telemetry.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/api/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

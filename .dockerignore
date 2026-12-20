@@ -1,0 +1,47 @@
+# Version control & editor
+.git
+.gitignore
+.vscode
+.idea
+
+# Secrets & local environment files (never bake into images)
+.env
+.env.*
+!.env.example
+*.crt
+*.pem
+*.key
+config.py
+config.h
+airami-dashboard/.streamlit/secrets.toml
+
+# Local build outputs & caches
+target
+**/target
+node_modules
+**/node_modules
+.venv
+**/.venv
+.svelte-kit
+**/.svelte-kit
+apps/web/build
+__pycache__
+**/__pycache__
+*.pyc
+.pytest_cache
+**/.pytest_cache
+
+# Local runtime DB / firmware artifacts / docs
+airami-dashboard/data/*.db
+airami-dashboard/data/*.db-wal
+airami-dashboard/data/*.db-shm
+airami-dashboard/tests
+airami-dashboard/views
+airami-dashboard/app.py
+airami-dashboard/static
+tools
+*.ipynb
+*.bin
+*.elf
+*.hex
+WIRING_LITE.md

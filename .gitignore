@@ -13,3 +13,11 @@ build/
 
 # python cache
 __pycache__/
+
+# Environment files & TLS keys/certificates (never commit)
+.env
+.env.*
+!.env.example
+*.crt
+*.pem
+*.key
