@@ -44,20 +44,70 @@
 		realtime.stop();
 	});
 
-	const navLinks = [
-		{ href: '/', label: 'Overview' },
-		{ href: '/live', label: 'Live' },
-		{ href: '/history', label: 'History' },
-		{ href: '/admin/dataset', label: 'Dataset' },
-		{ href: '/admin/model', label: 'Model' },
-		{ href: '/assistant', label: 'Assistant' }
+	type NavLink = { href: string; label: string; hint?: string; icon: string[] };
+
+	// Primary destinations get a slot in the mobile tab bar; admin tools live under "More".
+	const primaryLinks: NavLink[] = [
+		{ href: '/', label: 'Overview', icon: ['m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M9 22V12h6v10'] },
+		{ href: '/live', label: 'Live', icon: ['M22 12h-4l-3 9L9 3l-3 9H2'] },
+		{ href: '/history', label: 'History', icon: ['M3 3v18h18', 'm19 9-5 5-4-4-3 3'] },
+		{
+			href: '/assistant',
+			label: 'Assistant',
+			icon: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z']
+		}
 	];
+	const secondaryLinks: NavLink[] = [
+		{
+			href: '/admin/dataset',
+			label: 'Dataset',
+			hint: 'Label & record device readings',
+			icon: [
+				'M3 5c0 1.66 4 3 9 3s9-1.34 9-3-4-3-9-3-9 1.34-9 3',
+				'M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5',
+				'M3 12c0 1.66 4 3 9 3s9-1.34 9-3'
+			]
+		},
+		{
+			href: '/admin/model',
+			label: 'Model',
+			hint: 'Train, evaluate & export edge model',
+			icon: ['M9 9h6v6H9z', 'M5 5h14v14H5z', 'M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3']
+		}
+	];
+	// Desktop order matches the previous header layout.
+	const navLinks: NavLink[] = [...primaryLinks.slice(0, 3), ...secondaryLinks, primaryLinks[3]];
+
+	let moreOpen = $state(false);
+	const moreActive = $derived(secondaryLinks.some((l) => isActive(l.href, page.url.pathname)));
+
+	// Close the sheet whenever the route changes.
+	$effect(() => {
+		page.url.pathname;
+		moreOpen = false;
+	});
+
+	function onKeydown(e: KeyboardEvent) {
+		if (e.key === 'Escape') moreOpen = false;
+	}
+
+	function isTabActive(href: string): boolean {
+		return !moreOpen && isActive(href, page.url.pathname);
+	}
 
 	function isActive(href: string, pathname: string): boolean {
 		if (href === '/') return pathname === '/';
 		return pathname.startsWith(href);
 	}
 </script>
+
+<svelte:window onkeydown={onKeydown} />
+
+{#snippet navIcon(paths: string[])}
+	<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		{#each paths as d (d)}<path {d} />{/each}
+	</svg>
+{/snippet}
 
 <div class="flex min-h-[100dvh] flex-col">
 	<header
@@ -78,7 +128,7 @@
 					</span>
 				</a>
 
-				<nav class="hidden items-center gap-1 sm:flex" aria-label="Primary navigation">
+				<nav class="hidden items-center gap-1 lg:flex" aria-label="Primary navigation">
 					{#each navLinks as link (link.href)}
 						<a
 							href={link.href}
@@ -159,11 +209,11 @@
 		</div>
 	{/if}
 
-	<main class="mx-auto w-full max-w-[1320px] flex-1 px-4 pt-6 pb-20 sm:px-6 sm:pb-12">
+	<main class="mx-auto w-full max-w-[1320px] flex-1 px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-12">
 		{@render children()}
 	</main>
 
-	<footer class="hidden border-t border-[var(--border)] py-5 text-xs text-[var(--muted)] sm:block">
+	<footer class="hidden border-t border-[var(--border)] py-5 text-xs text-[var(--muted)] lg:block">
 		<div class="mx-auto flex max-w-[1320px] items-center justify-between px-6">
 			<span>Airami v3 · ESP32 Edge ML + Rust Axum WebSocket + Python scikit-learn</span>
 			<span class="tabular">
@@ -173,20 +223,91 @@
 		</div>
 	</footer>
 
-	<!-- Compact mobile bottom navigation -->
+	<!-- "More" sheet: admin tools + connection status (footer is hidden below lg) -->
+	{#if moreOpen}
+		<button
+			type="button"
+			class="fixed inset-0 z-30 cursor-default bg-black/50 lg:hidden"
+			aria-label="Close menu"
+			onclick={() => (moreOpen = false)}
+		></button>
+		<div
+			id="more-sheet"
+			class="fixed right-0 left-0 z-40 rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] px-4 pt-3 pb-4 lg:hidden"
+			style="bottom: calc(3.75rem + env(safe-area-inset-bottom))"
+			role="dialog"
+			aria-label="More"
+		>
+			<div class="mx-auto max-w-md">
+				<p class="px-1 pb-2 text-[11px] font-medium text-[var(--muted)]">Admin tools</p>
+				<div class="flex flex-col gap-1">
+					{#each secondaryLinks as link (link.href)}
+						<a
+							href={link.href}
+							class="flex items-center gap-3 rounded-xl px-3 py-2.5 no-underline transition-colors {isActive(link.href, page.url.pathname)
+								? 'bg-[var(--surface-2)] text-[var(--fg)]'
+								: 'text-[var(--fg)] hover:bg-[var(--surface-2)]/60'}"
+						>
+							<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)] {isActive(link.href, page.url.pathname) ? 'text-[var(--accent-text)]' : 'text-[var(--muted)]'}">
+								{@render navIcon(link.icon)}
+							</span>
+							<span class="flex min-w-0 flex-col">
+								<span class="text-sm font-medium">{link.label}</span>
+								<span class="truncate text-xs text-[var(--muted)]">{link.hint}</span>
+							</span>
+						</a>
+					{/each}
+				</div>
+
+				<div class="mt-3 grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3 text-[11px]">
+					{#each [
+						{ label: 'WebSocket', ok: realtime.connected, text: realtime.connected ? (realtime.latencyMs !== null ? `${realtime.latencyMs}ms` : 'Live') : realtime.reconnecting ? 'Reconnecting' : 'Connecting' },
+						{ label: 'MQTT', ok: !!realtime.status?.mqtt_connected, text: realtime.status?.mqtt_connected ? 'Connected' : realtime.status?.mqtt_configured ? 'Disconnected' : 'Unconfigured' },
+						{ label: 'ML', ok: !!realtime.status?.ml_online, text: realtime.status?.ml_online ? 'Online' : 'Offline' }
+					] as s (s.label)}
+						<div class="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2">
+							<div class="text-[var(--muted)]">{s.label}</div>
+							<div class="mt-0.5 flex items-center gap-1.5 font-medium text-[var(--fg)]">
+								<span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background-color: {s.ok ? 'var(--led-aman)' : 'var(--led-beresiko)'}"></span>
+								<span class="tabular truncate">{s.text}</span>
+							</div>
+						</div>
+					{/each}
+				</div>
+			</div>
+		</div>
+	{/if}
+
+	<!-- Mobile / tablet tab bar: 4 primary destinations + More -->
 	<nav
-		class="fixed right-0 bottom-0 left-0 z-30 flex h-14 items-center justify-around overflow-x-auto border-t border-[var(--border)] bg-[var(--bg)]/95 px-1 backdrop-blur-md sm:hidden"
+		class="fixed right-0 bottom-0 left-0 z-40 border-t border-[var(--border)] bg-[var(--bg)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
 		aria-label="Mobile navigation"
 	>
-		{#each navLinks as link (link.href)}
-			<a
-				href={link.href}
-				class="flex h-full shrink-0 flex-col items-center justify-center px-2.5 text-[11px] font-medium {isActive(link.href, page.url.pathname)
+		<div class="mx-auto grid h-15 max-w-md grid-cols-5">
+			{#each primaryLinks as link (link.href)}
+				<a
+					href={link.href}
+					aria-current={isTabActive(link.href) ? 'page' : undefined}
+					class="flex flex-col items-center justify-center gap-1 text-[10.5px] font-medium no-underline transition-colors {isTabActive(link.href)
+						? 'text-[var(--accent-text)]'
+						: 'text-[var(--muted)] hover:text-[var(--fg)]'}"
+				>
+					{@render navIcon(link.icon)}
+					<span>{link.label}</span>
+				</a>
+			{/each}
+			<button
+				type="button"
+				onclick={() => (moreOpen = !moreOpen)}
+				aria-expanded={moreOpen}
+				aria-controls="more-sheet"
+				class="flex cursor-pointer flex-col items-center justify-center gap-1 text-[10.5px] font-medium transition-colors {moreOpen || moreActive
 					? 'text-[var(--accent-text)]'
-					: 'text-[var(--muted)]'}"
+					: 'text-[var(--muted)] hover:text-[var(--fg)]'}"
 			>
-				{link.label}
-			</a>
-		{/each}
+				{@render navIcon(['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'])}
+				<span>More</span>
+			</button>
+		</div>
 	</nav>
 </div>
