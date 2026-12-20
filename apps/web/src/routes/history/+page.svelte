@@ -31,6 +31,11 @@
 	let error = $state<string | null>(null);
 	let data = $state<HistoryResponse | null>(null);
 	let showTable = $state(false);
+	let openMenu = $state<'range' | 'source' | null>(null);
+
+	function labelOf(options: { key: string; label: string }[], key: string): string {
+		return options.find((o) => o.key === key)?.label ?? key;
+	}
 
 	$effect(() => {
 		const r = range;
@@ -63,61 +68,106 @@
 	<title>History — Airami</title>
 </svelte:head>
 
-<div class="flex flex-col gap-5">
-	<div class="flex flex-wrap items-end justify-between gap-4">
-		<div>
-			<h1 class="text-2xl font-semibold tracking-tight text-[var(--fg)]">History</h1>
-			<p class="mt-1 text-xs text-[var(--muted)]">
-				{#if data && rows.length > 0}
-					<span class="tabular text-[var(--fg)]">{rows.length}</span> readings ·
-					{new Date(rows[0].ts * 1000).toLocaleString('en-GB', { hour12: false })}
-					to
-					{new Date(rows[rows.length - 1].ts * 1000).toLocaleString('en-GB', { hour12: false })}
-				{:else if loading}
-					Loading history…
-				{:else}
-					No readings in this window.
-				{/if}
-			</p>
-		</div>
+<svelte:window onkeydown={(e) => e.key === 'Escape' && (openMenu = null)} />
 
+{#snippet chevron()}
+	<svg class="h-3.5 w-3.5 text-[var(--muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		<path d="m6 9 6 6 6-6" />
+	</svg>
+{/snippet}
+
+{#snippet filterMenu(kind: 'range' | 'source', title: string, options: { key: string; label: string }[], current: string, pick: (key: string) => void)}
+	<div class="relative">
+		<button
+			type="button"
+			onclick={() => (openMenu = openMenu === kind ? null : kind)}
+			aria-haspopup="menu"
+			aria-expanded={openMenu === kind}
+			aria-label="{title}: {labelOf(options, current)}"
+			class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition active:scale-[0.98] {openMenu === kind
+				? 'border-[var(--accent)]/60 bg-[var(--surface-2)] text-[var(--fg)]'
+				: 'border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] hover:bg-[var(--surface-2)]'}"
+		>
+			<span class="whitespace-nowrap">{labelOf(options, current)}</span>
+			{@render chevron()}
+		</button>
+
+		{#if openMenu === kind}
+			<!-- Backdrop: dimmed sheet overlay on mobile, invisible click-catcher on larger screens -->
+			<button
+				type="button"
+				tabindex="-1"
+				aria-label="Close {title.toLowerCase()} menu"
+				class="fixed inset-0 z-50 cursor-default bg-black/50 sm:bg-transparent"
+				onclick={() => (openMenu = null)}
+			></button>
+			<div
+				role="menu"
+				aria-label={title}
+				class="fixed inset-x-0 bottom-0 z-50 rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] px-3 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-xl sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:bottom-auto sm:mt-1.5 sm:w-48 sm:rounded-xl sm:border sm:p-1 sm:shadow-lg"
+			>
+				<div class="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border)] sm:hidden"></div>
+				<p class="px-3 pt-1 pb-2 text-[11px] font-medium text-[var(--muted)] sm:px-2.5 sm:pb-1">{title}</p>
+				{#each options as o (o.key)}
+					<button
+						type="button"
+						role="menuitemradio"
+						aria-checked={current === o.key}
+						onclick={() => {
+							pick(o.key);
+							openMenu = null;
+						}}
+						class="flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-3 text-left text-sm transition-colors sm:px-2.5 sm:py-1.5 sm:text-xs {current === o.key
+							? 'bg-[var(--surface-2)] font-medium text-[var(--fg)]'
+							: 'text-[var(--muted)] hover:bg-[var(--surface-2)]/60 hover:text-[var(--fg)]'}"
+					>
+						<span>{o.label}</span>
+						{#if current === o.key}
+							<svg class="h-4 w-4 text-[var(--accent-text)] sm:h-3.5 sm:w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M20 6 9 17l-5-5" />
+							</svg>
+						{/if}
+					</button>
+				{/each}
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
+<div class="flex flex-col gap-5">
+	<div>
+		<h1 class="text-2xl font-semibold tracking-tight text-[var(--fg)]">History</h1>
+		<p class="mt-1 text-xs text-[var(--muted)]">
+			{#if data && rows.length > 0}
+				<span class="tabular text-[var(--fg)]">{rows.length}</span> readings ·
+				{new Date(rows[0].ts * 1000).toLocaleString('en-GB', { hour12: false })}
+				to
+				{new Date(rows[rows.length - 1].ts * 1000).toLocaleString('en-GB', { hour12: false })}
+			{:else if loading}
+				Loading history…
+			{:else}
+				No readings in this window.
+			{/if}
+		</p>
+	</div>
+
+	<!-- Compact toolbar: export on the left, filters on the right -->
+	<div class="flex items-center justify-between gap-2">
 		<a
 			href={csvHref}
 			download
 			rel="external"
-			class="inline-flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--fg)] transition hover:bg-[var(--surface-2)] active:scale-[0.98]"
+			class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--fg)] transition hover:bg-[var(--surface-2)] active:scale-[0.98]"
 		>
-			Download CSV
+			<svg class="h-3.5 w-3.5 text-[var(--muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" />
+			</svg>
+			<span><span class="hidden min-[400px]:inline">Download </span>CSV</span>
 		</a>
-	</div>
 
-	<div class="flex flex-wrap items-center justify-between gap-3">
-		<div class="inline-flex flex-wrap rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5">
-			{#each RANGES as r (r.key)}
-				<button
-					type="button"
-					onclick={() => (range = r.key)}
-					class="cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium transition {range === r.key
-						? 'bg-[var(--surface-2)] text-[var(--fg)]'
-						: 'text-[var(--muted)] hover:text-[var(--fg)]'}"
-				>
-					{r.label}
-				</button>
-			{/each}
-		</div>
-
-		<div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5">
-			{#each SOURCES as s (s.key)}
-				<button
-					type="button"
-					onclick={() => (source = s.key)}
-					class="cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium transition {source === s.key
-						? 'bg-[var(--surface-2)] text-[var(--fg)]'
-						: 'text-[var(--muted)] hover:text-[var(--fg)]'}"
-				>
-					{s.label}
-				</button>
-			{/each}
+		<div class="flex items-center gap-2">
+			{@render filterMenu('range', 'Time range', RANGES, range, (k) => (range = k))}
+			{@render filterMenu('source', 'Source', SOURCES, source, (k) => (source = k))}
 		</div>
 	</div>
 
@@ -133,7 +183,7 @@
 		</div>
 	{:else if data && rows.length === 0}
 		<div class="rounded-[10px] border border-dashed border-[var(--border)] bg-[var(--surface)] p-10 text-center text-sm text-[var(--muted)]">
-			No {source} readings in the last {range}. Try switching source to <strong>Simulation</strong> or expanding the time range.
+			No {labelOf(SOURCES, source)} readings in the last {labelOf(RANGES, range)}. Try switching source to <strong>Simulation</strong> or expanding the time range.
 		</div>
 	{:else if data}
 		<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
