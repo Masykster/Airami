@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+@font-face {
+	font-family: "IBM Plex Sans";
+	src: url("/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
+	font-weight: 400;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "IBM Plex Sans";
+	src: url("/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");
+	font-weight: 500;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "IBM Plex Sans";
+	src: url("/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");
+	font-weight: 600;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "IBM Plex Mono";
+	src: url("/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+	font-weight: 400;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "IBM Plex Mono";
+	src: url("/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+	font-weight: 500;
+	font-style: normal;
+	font-display: swap;
+}
+
+@theme {
+	--font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+	--font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+	color-scheme: light;
+	--bg: #fafafa;
+	--bg-subtle: #f4f4f5;
+	--surface: #ffffff;
+	--surface-2: #f0f0f1;
+	--border: #e4e4e7;
+	--fg: #171717;
+	--muted: #66666f;
+	--accent: #2b63d9;
+	--accent-hover: #214fb8;
+	--accent-text: #2450b8;
+	--led-aman: #0aac23;
+	--led-aman-text: #13803a;
+	--led-beresiko: #fbb315;
+	--led-beresiko-text: #8a5a00;
+	--led-bahaya: #dc3c3d;
+	--led-bahaya-text: #b42323;
+	--grid: rgba(24, 24, 27, 0.08);
+	--axis: #52525b;
+	--series-alt: #71717a;
+}
+
+:root.dark {
+	color-scheme: dark;
+	--bg: #141415;
+	--bg-subtle: #0f0f10;
+	--surface: #1b1b1d;
+	--surface-2: #232325;
+	--border: #2a2a2c;
+	--fg: #ededed;
+	--muted: #9898a0;
+	--accent: #3b72e0;
+	--accent-hover: #5384e6;
+	--accent-text: #8fb0f2;
+	--led-aman: #0aac23;
+	--led-aman-text: #4cc38a;
+	--led-beresiko: #fbb315;
+	--led-beresiko-text: #f5c451;
+	--led-bahaya: #dc3c3d;
+	--led-bahaya-text: #f07a7b;
+	--grid: rgba(255, 255, 255, 0.07);
+	--axis: #8c8c96;
+	--series-alt: #9898a0;
+}
+
+html,
+body {
+	font-family: var(--font-sans);
+	background-color: var(--bg);
+	color: var(--fg);
+	min-height: 100dvh;
+}
+
+.tabular {
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
+}
+
+/* uPlot theme alignment */
+.uplot {
+	font-family: var(--font-mono) !important;
+	color: var(--axis);
+	width: 100% !important;
+}
+.uplot .u-legend {
+	font-family: var(--font-sans) !important;
+	font-size: 11px;
+	color: var(--muted);
+	padding-top: 6px;
+}
+.uplot .u-legend .u-value {
+	font-family: var(--font-mono) !important;
+	font-variant-numeric: tabular-nums;
+	color: var(--fg);
+}
+.uplot .u-legend .u-series th {
+	font-weight: 500;
+}
