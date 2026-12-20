@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://airami.local/contracts/telemetry.schema.json",
+  "title": "Airami Realtime Telemetry & Control Contracts",
+  "description": "Single source of truth for telemetry rows, 5-minute forecast snapshots, WebSocket events, and device commands shared by main.py, services/api (Rust), services/ml (Python), and apps/web (SvelteKit).",
+  "$defs": {
+    "Label": {
+      "type": "string",
+      "enum": ["AMAN", "BERESIKO", "BAHAYA"]
+    },
+    "Source": {
+      "type": "string",
+      "enum": ["device", "sim"]
+    },
+    "Command": {
+      "type": "string",
+      "enum": ["MODE_AUTO", "MODE_MANUAL", "ON", "OFF", "VENT_OPEN", "VENT_CLOSE"]
+    },
+    "Probabilities": {
+      "type": "object",
+      "required": ["AMAN", "BERESIKO", "BAHAYA"],
+      "properties": {
+        "AMAN": { "type": "number", "minimum": 0, "maximum": 1 },
+        "BERESIKO": { "type": "number", "minimum": 0, "maximum": 1 },
+        "BAHAYA": { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "TelemetryRow": {
+      "type": "object",
+      "required": ["ts", "source"],
+      "properties": {
+        "id": { "type": ["integer", "null"] },
+        "ts": { "type": "number" },
+        "source": { "$ref": "#/$defs/Source" },
+        "temperature": { "type": ["number", "null"] },
+        "humidity": { "type": ["number", "null"] },
+        "light": { "type": ["number", "null"] },
+        "mq2": { "type": ["number", "null"] },
+        "sg": { "type": ["number", "null"] },
+        "sd": { "type": ["number", "null"] },
+        "st": { "type": ["number", "null"] },
+        "sh": { "type": ["number", "null"] },
+        "sv": { "type": ["number", "null"] },
+        "wrs": { "type": ["number", "null"] },
+        "device_status": { "type": ["string", "null"], "maxLength": 40 },
+        "led": { "type": ["string", "null"], "maxLength": 40 },
+        "vent": { "type": ["string", "null"], "maxLength": 40 },
+        "servo_angle": { "type": ["integer", "null"] },
+        "fan": { "type": ["integer", "null"] },
+        "mode": { "type": ["string", "null"], "maxLength": 40 },
+        "prediction": { "oneOf": [{ "$ref": "#/$defs/Label" }, { "type": "null" }] },
+        "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "probabilities": { "oneOf": [{ "$ref": "#/$defs/Probabilities" }, { "type": "null" }] },
+        "label": { "oneOf": [{ "$ref": "#/$defs/Label" }, { "type": "null" }] },
+        "inference": { "type": ["string", "null"], "enum": ["edge", "dashboard", null] },
+        "engine": { "type": ["string", "null"], "maxLength": 40 },
+        "device_model": { "type": ["string", "null"], "maxLength": 40 }
+      }
+    },
+    "ForecastSnapshot": {
+      "type": "object",
+      "required": ["at_ts", "label", "confidence", "probabilities", "values"],
+      "properties": {
+        "at_ts": { "type": "number" },
+        "label": { "$ref": "#/$defs/Label" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "probabilities": { "$ref": "#/$defs/Probabilities" },
+        "values": {
+          "type": "object",
+          "required": ["temperature", "sg"],
+          "properties": {
+            "temperature": { "type": "number" },
+            "sg": { "type": "number" }
+          }
+        }
+      }
+    },
+    "RuntimeStatus": {
+      "type": "object",
+      "required": [
+        "mqtt_configured",
+        "mqtt_connected",
+        "ml_online",
+        "simulator_running",
+        "scenario",
+        "scenarios",
+        "control_locked",
+        "ws_clients",
+        "offline_after_s"
+      ],
+      "properties": {
+        "mqtt_configured": { "type": "boolean" },
+        "mqtt_connected": { "type": "boolean" },
+        "mqtt_error": { "type": ["string", "null"] },
+        "mqtt_topic": { "type": ["string", "null"] },
+        "ml_online": { "type": "boolean" },
+        "simulator_running": { "type": "boolean" },
+        "scenario": { "type": "string" },
+        "scenarios": { "type": "array", "items": { "type": "string" } },
+        "control_locked": { "type": "boolean" },
+        "ws_clients": { "type": "integer", "minimum": 0 },
+        "offline_after_s": { "type": "number" },
+        "recording_label": { "oneOf": [{ "$ref": "#/$defs/Label" }, { "type": "null" }] },
+        "llm_configured": { "type": "boolean" }
+      }
+    },
+    "WsMessage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "server_ts", "status", "recent"],
+          "properties": {
+            "type": { "const": "snapshot" },
+            "server_ts": { "type": "number" },
+            "status": { "$ref": "#/$defs/RuntimeStatus" },
+            "latest": { "oneOf": [{ "$ref": "#/$defs/TelemetryRow" }, { "type": "null" }] },
+            "forecast": { "oneOf": [{ "$ref": "#/$defs/ForecastSnapshot" }, { "type": "null" }] },
+            "recent": { "type": "array", "items": { "$ref": "#/$defs/TelemetryRow" } },
+            "metrics": { "type": ["object", "null"] }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "server_ts", "row"],
+          "properties": {
+            "type": { "const": "telemetry" },
+            "server_ts": { "type": "number" },
+            "row": { "$ref": "#/$defs/TelemetryRow" },
+            "forecast": { "oneOf": [{ "$ref": "#/$defs/ForecastSnapshot" }, { "type": "null" }] }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "server_ts", "status"],
+          "properties": {
+            "type": { "const": "status" },
+            "server_ts": { "type": "number" },
+            "status": { "$ref": "#/$defs/RuntimeStatus" }
+          }
+        }
+      ]
+    }
+  }
+}

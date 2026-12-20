@@ -1,0 +1,17 @@
+{
+	"name": "Airami — Air Quality Monitor",
+	"short_name": "Airami",
+	"description": "Realtime indoor smoke-exposure monitor powered by ESP32 Edge ML and Rust WebSockets.",
+	"start_url": "/live",
+	"display": "standalone",
+	"background_color": "#141415",
+	"theme_color": "#141415",
+	"icons": [
+		{
+			"src": "/icons/icon.svg",
+			"sizes": "any",
+			"type": "image/svg+xml",
+			"purpose": "any maskable"
+		}
+	]
+}
