@@ -1,5 +1,6 @@
 import { browser } from '$app/environment';
 import { wsUrl } from './api';
+import { maybeNotifyTransition, syncTrayStatus } from './alerts';
 import type { ForecastSnapshot, ModelMetrics, RuntimeStatus, TelemetryRow, WsMessage } from './types';
 
 const MAX_RECENT = 360;
@@ -134,6 +135,7 @@ class AiramiRealtimeStore {
 			this.forecast = msg.forecast;
 			this.metrics = msg.metrics;
 			this.recent = msg.recent.slice(-MAX_RECENT);
+			void syncTrayStatus(msg.latest);
 			return;
 		}
 		if (msg.type === 'status') {
@@ -141,6 +143,7 @@ class AiramiRealtimeStore {
 			return;
 		}
 		if (msg.type === 'telemetry') {
+			const prevLabel = this.latest?.prediction ?? null;
 			const row = msg.row;
 			const sourceChanged = this.latest !== null && this.latest.source !== row.source;
 			this.latest = row;
@@ -149,6 +152,8 @@ class AiramiRealtimeStore {
 			const base = sourceChanged ? [] : this.recent.filter((r) => r.ts >= cutoff);
 			base.push(row);
 			this.recent = base.slice(-MAX_RECENT);
+			void syncTrayStatus(row);
+			void maybeNotifyTransition(prevLabel, row.prediction, row);
 		}
 	}
 

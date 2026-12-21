@@ -1,0 +1,145 @@
+name: Build Tauri Mobile (Android & iOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/web/**'
+      - '.github/workflows/tauri-mobile.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'apps/web/**'
+      - '.github/workflows/tauri-mobile.yml'
+
+concurrency:
+  group: tauri-mobile-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configure Android SDK & NDK
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK" ]; then
+            echo "ANDROID_HOME not found on runner" >&2
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          NDK_DIR="$(find "$SDK/ndk" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)"
+          if [ -z "$NDK_DIR" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" > /dev/null
+            NDK_DIR="$SDK/ndk/27.2.12479018"
+          fi
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using NDK_HOME=$NDK_DIR"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Rust stable (Android targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache Cargo dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/web/src-tauri -> target
+          key: android
+
+      - name: Install frontend dependencies
+        working-directory: apps/web
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck SvelteKit frontend
+        working-directory: apps/web
+        run: bun run check
+
+      - name: Initialize Tauri Android project
+        working-directory: apps/web
+        env:
+          CI: 'true'
+        run: bun run tauri android init --ci
+
+      - name: Build Android debug APK (arm64)
+        working-directory: apps/web
+        env:
+          CI: 'true'
+        run: bun run tauri android build --apk --debug --ci --target aarch64
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: airami-android-apk
+          path: apps/web/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: warn
+          retention-days: 14
+
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Rust stable (iOS targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - name: Cache Cargo dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/web/src-tauri -> target
+          key: ios
+
+      - name: Install frontend dependencies
+        working-directory: apps/web
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck SvelteKit frontend
+        working-directory: apps/web
+        run: bun run check
+
+      - name: Initialize Tauri iOS project
+        working-directory: apps/web
+        env:
+          CI: 'true'
+        run: bun run tauri ios init --ci
+
+      - name: Build unsigned iOS simulator app
+        working-directory: apps/web
+        env:
+          CI: 'true'
+        run: bun run tauri ios build --debug --ci --target aarch64-sim
+
+      - name: Upload iOS simulator artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: airami-ios-sim
+          path: |
+            apps/web/src-tauri/gen/apple/build/**/*.app
+            apps/web/src-tauri/gen/apple/build/**/*.ipa
+          if-no-files-found: warn
+          retention-days: 14
