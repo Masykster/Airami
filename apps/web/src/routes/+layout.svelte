@@ -11,6 +11,14 @@
 		normalizeServerUrl,
 		setSavedServerUrl
 	} from '$lib/platform';
+	import {
+		checkAlertPermission,
+		getAlertsEnabled,
+		requestAlertPermission,
+		sendTestAlert,
+		setAlertsEnabled,
+		type AlertPermission
+	} from '$lib/alerts';
 
 	let { children } = $props();
 	let isDark = $state(true);
@@ -20,10 +28,16 @@
 	let showServerDialog = $state(false);
 	let serverInput = $state(DEFAULT_CLOUD_API);
 	let serverError = $state<string | null>(null);
+	let alertsEnabled = $state(true);
+	let alertPermission = $state<AlertPermission>('default');
+	let alertNotice = $state<string | null>(null);
 
-	function openServerSettings() {
+	async function openServerSettings() {
 		serverInput = getApiBase() || DEFAULT_CLOUD_API;
 		serverError = null;
+		alertNotice = null;
+		alertsEnabled = getAlertsEnabled();
+		alertPermission = await checkAlertPermission();
 		showServerDialog = true;
 	}
 
@@ -37,6 +51,33 @@
 		serverError = null;
 		showServerDialog = false;
 		realtime.reconnect(true);
+	}
+
+	async function toggleAlerts(checked: boolean) {
+		alertsEnabled = checked;
+		setAlertsEnabled(checked);
+		alertNotice = null;
+		if (checked) {
+			alertPermission = await requestAlertPermission();
+			if (alertPermission === 'denied') {
+				alertNotice = 'Notifications blocked by OS settings.';
+			}
+		}
+	}
+
+	async function handleRequestPerm() {
+		alertPermission = await requestAlertPermission();
+		alertNotice =
+			alertPermission === 'granted'
+				? 'Notification permission granted.'
+				: 'Permission not granted. Check OS app settings.';
+	}
+
+	async function handleTestAlert() {
+		alertNotice = null;
+		const ok = await sendTestAlert();
+		alertPermission = await checkAlertPermission();
+		alertNotice = ok ? 'Test notification sent.' : 'Could not send alert — grant permission first.';
 	}
 
 	function toggleTheme() {
@@ -65,7 +106,12 @@
 		isDark = document.documentElement.classList.contains('dark');
 		tauriApp = isTauri();
 		realtime.start();
-		if ('serviceWorker' in navigator && !tauriApp) {
+		if (tauriApp) {
+			alertsEnabled = getAlertsEnabled();
+			checkAlertPermission().then((perm) => {
+				alertPermission = perm;
+			});
+		} else if ('serviceWorker' in navigator) {
 			navigator.serviceWorker.register('/sw.js').catch(() => {});
 		}
 	});
@@ -210,6 +256,21 @@
 					{realtime.status?.simulator_running ? 'Sim: On' : 'Sim: Off'}
 				</button>
 
+				{#if tauriApp}
+					<button
+						type="button"
+						onclick={openServerSettings}
+						aria-label="App settings"
+						title="Server & alerts"
+						class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] transition hover:bg-[var(--surface-2)] hover:text-[var(--fg)] active:scale-[0.98]"
+					>
+						<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+							<circle cx="12" cy="12" r="3" />
+							<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+						</svg>
+					</button>
+				{/if}
+
 				<button
 					type="button"
 					onclick={toggleTheme}
@@ -257,7 +318,7 @@
 						onclick={openServerSettings}
 						class="cursor-pointer rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--fg)] transition hover:bg-[var(--surface-2)]"
 					>
-						Server
+						Settings
 					</button>
 				{/if}
 			</span>
@@ -267,58 +328,99 @@
 	{#if showServerDialog}
 		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
 			<div class="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl">
-				<h2 class="text-sm font-semibold text-[var(--fg)]">Backend Server</h2>
+				<h2 class="text-sm font-semibold text-[var(--fg)]">Airami App Settings</h2>
 				<p class="mt-1 text-xs text-[var(--muted)]">
-					Choose which Airami backend this desktop app connects to.
+					Configure backend URL and local notifications on this device.
 				</p>
-				<div class="mt-3 flex flex-wrap gap-2">
-					<button
-						type="button"
-						onclick={() => applyServer(DEFAULT_CLOUD_API)}
-						class="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--border)]"
-					>
-						Cloud (Fly.io)
-					</button>
-					<button
-						type="button"
-						onclick={() => applyServer('http://127.0.0.1:8080')}
-						class="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--border)]"
-					>
-						Local (127.0.0.1:8080)
-					</button>
-				</div>
-				<form
-					class="mt-4 flex flex-col gap-3"
-					onsubmit={(e) => {
-						e.preventDefault();
-						applyServer(serverInput);
-					}}
-				>
-					<input
-						type="url"
-						bind:value={serverInput}
-						placeholder="https://airami-web.fly.dev"
-						class="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-xs text-[var(--fg)] outline-none focus:border-[var(--accent)]"
-					/>
-					{#if serverError}
-						<p class="text-xs text-[var(--led-bahaya-text)]">{serverError}</p>
-					{/if}
-					<div class="flex justify-end gap-2">
+
+				<div class="mt-4 border-b border-[var(--border)] pb-4">
+					<h3 class="text-xs font-medium text-[var(--fg)]">Notifications (BERESIKO / BAHAYA)</h3>
+					<p class="mt-0.5 text-[11px] text-[var(--muted)]">
+						Permission: <span class="font-mono text-[var(--fg)]">{alertPermission}</span> · Local alerts fire while the app is running (60s cooldown per level).
+					</p>
+					<div class="mt-2.5 flex flex-wrap items-center gap-3">
+						<label class="flex cursor-pointer items-center gap-2 text-xs text-[var(--fg)]">
+							<input
+								type="checkbox"
+								checked={alertsEnabled}
+								onchange={(e) => toggleAlerts((e.currentTarget as HTMLInputElement).checked)}
+								class="accent-[var(--accent)]"
+							/>
+							<span>Enable alerts</span>
+						</label>
+						{#if alertPermission !== 'granted'}
+							<button
+								type="button"
+								onclick={handleRequestPerm}
+								class="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1 text-xs font-medium text-[var(--fg)] hover:bg-[var(--border)]"
+							>
+								Allow
+							</button>
+						{/if}
 						<button
 							type="button"
-							onclick={() => (showServerDialog = false)}
-							class="cursor-pointer rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)] hover:text-[var(--fg)]"
+							onclick={handleTestAlert}
+							class="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1 text-xs font-medium text-[var(--fg)] hover:bg-[var(--border)]"
 						>
-							Cancel
-						</button>
-						<button
-							type="submit"
-							class="cursor-pointer rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
-						>
-							Connect
+							Test alert
 						</button>
 					</div>
-				</form>
+					{#if alertNotice}
+						<p class="mt-2 text-[11px] text-[var(--accent-text)]">{alertNotice}</p>
+					{/if}
+				</div>
+
+				<div class="mt-4">
+					<h3 class="text-xs font-medium text-[var(--fg)]">Backend Server</h3>
+					<div class="mt-2 flex flex-wrap gap-2">
+						<button
+							type="button"
+							onclick={() => applyServer(DEFAULT_CLOUD_API)}
+							class="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--border)]"
+						>
+							Cloud (Fly.io)
+						</button>
+						<button
+							type="button"
+							onclick={() => applyServer('http://127.0.0.1:8080')}
+							class="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--border)]"
+						>
+							Local (127.0.0.1:8080)
+						</button>
+					</div>
+					<form
+						class="mt-3 flex flex-col gap-3"
+						onsubmit={(e) => {
+							e.preventDefault();
+							applyServer(serverInput);
+						}}
+					>
+						<input
+							type="url"
+							bind:value={serverInput}
+							placeholder="https://airami-web.fly.dev"
+							class="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-xs text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+						/>
+						{#if serverError}
+							<p class="text-xs text-[var(--led-bahaya-text)]">{serverError}</p>
+						{/if}
+						<div class="flex justify-end gap-2">
+							<button
+								type="button"
+								onclick={() => (showServerDialog = false)}
+								class="cursor-pointer rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)] hover:text-[var(--fg)]"
+							>
+								Close
+							</button>
+							<button
+								type="submit"
+								class="cursor-pointer rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
+							>
+								Connect
+							</button>
+						</div>
+					</form>
+				</div>
 			</div>
 		</div>
 	{/if}

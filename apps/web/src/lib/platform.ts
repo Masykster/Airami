@@ -5,6 +5,15 @@ export function isTauri(): boolean {
 	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+export function isMobileOs(): boolean {
+	if (typeof navigator === 'undefined') return false;
+	return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
+export function isDesktopTauri(): boolean {
+	return isTauri() && !isMobileOs();
+}
+
 export function normalizeServerUrl(raw: string): string {
 	const trimmed = raw.trim().replace(/\/+$/, '');
 	if (!trimmed) return '';
