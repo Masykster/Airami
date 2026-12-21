@@ -9,6 +9,7 @@
 		generateSyntheticDataset,
 		trainModels
 	} from '$lib/api';
+	import { handleDownloadClick } from '$lib/platform';
 	import type { ModelResponse } from '$lib/types';
 	import ConfusionMatrix from '$lib/components/ConfusionMatrix.svelte';
 
@@ -336,6 +337,7 @@
 							href={edgeModelDownloadUrl()}
 							download
 							rel="external"
+							onclick={(e) => handleDownloadClick(e, edgeModelDownloadUrl())}
 							class="inline-flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--fg)] transition hover:bg-[var(--surface-2)]"
 						>
 							Download edge_model.py

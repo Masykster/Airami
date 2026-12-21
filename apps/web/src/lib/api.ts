@@ -9,19 +9,14 @@ import type {
 	TrainResponse
 } from './types';
 
-const API_BASE = (import.meta.env.PUBLIC_API_BASE as string | undefined)?.replace(/\/$/, '') ?? '';
+import { getApiBase, getWsUrl } from './platform';
 
 export function apiUrl(path: string): string {
-	return `${API_BASE}${path}`;
+	return `${getApiBase()}${path}`;
 }
 
 export function wsUrl(): string {
-	if (import.meta.env.PUBLIC_WS_URL) {
-		return import.meta.env.PUBLIC_WS_URL as string;
-	}
-	if (typeof window === 'undefined') return 'ws://127.0.0.1:8080/ws';
-	const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-	return `${proto}//${window.location.host}/ws`;
+	return getWsUrl();
 }
 
 function jsonHeaders(password?: string): Record<string, string> {

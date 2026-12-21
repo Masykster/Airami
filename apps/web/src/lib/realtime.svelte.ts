@@ -50,6 +50,34 @@ class AiramiRealtimeStore {
 		this.connected = false;
 	}
 
+	reconnect(resetData = false) {
+		if (!browser) return;
+		if (this.retryTimer) {
+			clearTimeout(this.retryTimer);
+			this.retryTimer = null;
+		}
+		if (this.socket) {
+			const old = this.socket;
+			this.socket = null;
+			old.onclose = null;
+			old.close();
+		}
+		this.connected = false;
+		this.reconnecting = true;
+		this.backoffMs = 500;
+		this.lastError = null;
+		if (resetData) {
+			this.status = null;
+			this.latest = null;
+			this.forecast = null;
+			this.metrics = null;
+			this.recent = [];
+			this.latencyMs = null;
+		}
+		this.started = true;
+		this.connect();
+	}
+
 	private connect() {
 		if (!browser || !this.started) return;
 		try {
