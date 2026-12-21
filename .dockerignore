@@ -25,6 +25,8 @@ node_modules
 .svelte-kit
 **/.svelte-kit
 apps/web/build
+apps/web/src-tauri
+**/src-tauri/target
 __pycache__
 **/__pycache__
 *.pyc

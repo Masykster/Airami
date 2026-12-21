@@ -1,0 +1,28 @@
+# Fly.io deployment manifest for Airami ML Sidecar (private internal service).
+# Reachable only over Fly's 6PN private network at http://airami-ml.internal:8001
+# (no public [http_service] exposed to the internet).
+#
+# Quickstart:
+#   fly apps create airami-ml --org personal
+#   fly secrets set --stage -a airami-ml AIRAMI_LLM_BASE_URL=... AIRAMI_LLM_API_KEY=... AIRAMI_LLM_MODEL=...
+#   fly deploy -c fly.ml.toml --ha=false --remote-only --yes
+
+app = "airami-ml"
+primary_region = "sin"
+
+[build]
+  dockerfile = "services/ml/Dockerfile"
+
+[processes]
+  app = "/app/services/ml/.venv/bin/uvicorn main:app --host :: --port 8001"
+
+[env]
+  AIRAMI_DASHBOARD_DIR = "/app/airami-dashboard"
+  AIRAMI_MODEL_DIR = "/models"
+  AIRAMI_DATASET_PATH = "/data/dataset.csv"
+  AIRAMI_SYNTHETIC_DATASET_PATH = "/data/synthetic_dataset.csv"
+  AIRAMI_EDGE_MODEL_PATH = "/edge/edge_model.py"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

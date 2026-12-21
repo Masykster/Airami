@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { fetchHistory, historyCsvUrl } from '$lib/api';
+	import { handleDownloadClick } from '$lib/platform';
 	import type { HistoryResponse } from '$lib/types';
 	import ConditionBar from '$lib/components/ConditionBar.svelte';
 	import UPlotChart from '$lib/components/UPlotChart.svelte';
@@ -157,6 +158,7 @@
 			href={csvHref}
 			download
 			rel="external"
+			onclick={(e) => handleDownloadClick(e, csvHref)}
 			class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--fg)] transition hover:bg-[var(--surface-2)] active:scale-[0.98]"
 		>
 			<svg class="h-3.5 w-3.5 text-[var(--muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

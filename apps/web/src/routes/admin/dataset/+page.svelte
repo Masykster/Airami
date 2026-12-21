@@ -9,6 +9,7 @@
 		fetchDataset,
 		setRecording
 	} from '$lib/api';
+	import { handleDownloadClick } from '$lib/platform';
 	import { LABELS, LABEL_COLOR, type DatasetResponse, type Label } from '$lib/types';
 	import ConditionBar from '$lib/components/ConditionBar.svelte';
 
@@ -278,6 +279,7 @@
 					href={datasetCsvUrl()}
 					download
 					rel="external"
+					onclick={(e) => handleDownloadClick(e, datasetCsvUrl())}
 					class="inline-flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--fg)] transition hover:bg-[var(--surface-2)]"
 				>
 					Download CSV

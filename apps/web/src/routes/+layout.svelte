@@ -4,11 +4,40 @@
 	import { page } from '$app/state';
 	import { realtime } from '$lib/realtime.svelte';
 	import { updateSimulator } from '$lib/api';
+	import {
+		DEFAULT_CLOUD_API,
+		getApiBase,
+		isTauri,
+		normalizeServerUrl,
+		setSavedServerUrl
+	} from '$lib/platform';
 
 	let { children } = $props();
 	let isDark = $state(true);
 	let simBusy = $state(false);
 	let simError = $state<string | null>(null);
+	let tauriApp = $state(false);
+	let showServerDialog = $state(false);
+	let serverInput = $state(DEFAULT_CLOUD_API);
+	let serverError = $state<string | null>(null);
+
+	function openServerSettings() {
+		serverInput = getApiBase() || DEFAULT_CLOUD_API;
+		serverError = null;
+		showServerDialog = true;
+	}
+
+	function applyServer(raw: string) {
+		const normalized = normalizeServerUrl(raw);
+		if (!normalized) {
+			serverError = 'Enter a valid http:// or https:// server URL.';
+			return;
+		}
+		setSavedServerUrl(normalized);
+		serverError = null;
+		showServerDialog = false;
+		realtime.reconnect(true);
+	}
 
 	function toggleTheme() {
 		isDark = !isDark;
@@ -34,8 +63,9 @@
 
 	onMount(() => {
 		isDark = document.documentElement.classList.contains('dark');
+		tauriApp = isTauri();
 		realtime.start();
-		if ('serviceWorker' in navigator) {
+		if ('serviceWorker' in navigator && !tauriApp) {
 			navigator.serviceWorker.register('/sw.js').catch(() => {});
 		}
 	});
@@ -216,12 +246,82 @@
 	<footer class="hidden border-t border-[var(--border)] py-5 text-xs text-[var(--muted)] lg:block">
 		<div class="mx-auto flex max-w-[1320px] items-center justify-between px-6">
 			<span>Airami v3 · ESP32 Edge ML + Rust Axum WebSocket + Python scikit-learn</span>
-			<span class="tabular">
-				MQTT: {realtime.status?.mqtt_connected ? 'Connected' : realtime.status?.mqtt_configured ? 'Disconnected' : 'Unconfigured'}
-				· ML: {realtime.status?.ml_online ? 'Online' : 'Offline'}
+			<span class="flex items-center gap-3 tabular">
+				<span>
+					MQTT: {realtime.status?.mqtt_connected ? 'Connected' : realtime.status?.mqtt_configured ? 'Disconnected' : 'Unconfigured'}
+					· ML: {realtime.status?.ml_online ? 'Online' : 'Offline'}
+				</span>
+				{#if tauriApp}
+					<button
+						type="button"
+						onclick={openServerSettings}
+						class="cursor-pointer rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--fg)] transition hover:bg-[var(--surface-2)]"
+					>
+						Server
+					</button>
+				{/if}
 			</span>
 		</div>
 	</footer>
+
+	{#if showServerDialog}
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+			<div class="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl">
+				<h2 class="text-sm font-semibold text-[var(--fg)]">Backend Server</h2>
+				<p class="mt-1 text-xs text-[var(--muted)]">
+					Choose which Airami backend this desktop app connects to.
+				</p>
+				<div class="mt-3 flex flex-wrap gap-2">
+					<button
+						type="button"
+						onclick={() => applyServer(DEFAULT_CLOUD_API)}
+						class="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--border)]"
+					>
+						Cloud (Fly.io)
+					</button>
+					<button
+						type="button"
+						onclick={() => applyServer('http://127.0.0.1:8080')}
+						class="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--border)]"
+					>
+						Local (127.0.0.1:8080)
+					</button>
+				</div>
+				<form
+					class="mt-4 flex flex-col gap-3"
+					onsubmit={(e) => {
+						e.preventDefault();
+						applyServer(serverInput);
+					}}
+				>
+					<input
+						type="url"
+						bind:value={serverInput}
+						placeholder="https://airami-web.fly.dev"
+						class="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-xs text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+					/>
+					{#if serverError}
+						<p class="text-xs text-[var(--led-bahaya-text)]">{serverError}</p>
+					{/if}
+					<div class="flex justify-end gap-2">
+						<button
+							type="button"
+							onclick={() => (showServerDialog = false)}
+							class="cursor-pointer rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)] hover:text-[var(--fg)]"
+						>
+							Cancel
+						</button>
+						<button
+							type="submit"
+							class="cursor-pointer rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
+						>
+							Connect
+						</button>
+					</div>
+				</form>
+			</div>
+		</div>
+	{/if}
 
 	<!-- "More" sheet: admin tools + connection status (footer is hidden below lg) -->
 	{#if moreOpen}
