@@ -1,4 +1,7 @@
-const CACHE_NAME = 'airami-shell-v1';
+const CACHE_NAME = 'airami-shell-v2';
+// Safe to serve cache-first: hashed build output and static assets. Anything else, such as
+// unhashed dev-server modules, would keep showing an old version of the app.
+const STATIC_ASSET = /^\/(_app\/immutable|fonts|icons)\//;
 
 self.addEventListener('install', (event) => {
 	self.skipWaiting();
@@ -26,6 +29,7 @@ self.addEventListener('fetch', (event) => {
 		event.respondWith(fetch(event.request).catch(() => caches.match('/index.html')));
 		return;
 	}
+	if (!STATIC_ASSET.test(url.pathname)) return;
 	event.respondWith(
 		caches.match(event.request).then(
 			(cached) =>
