@@ -110,6 +110,6 @@ jobs:
           projectPath: apps/web
           tagName: ${{ inputs.tag_name }}
           releaseName: 'Airami ${{ inputs.tag_name }}'
-          releaseBody: 'Desktop builds for Windows, Linux, and macOS. Connects to https://airami-web.fly.dev by default (switchable via Server button in the footer).'
+          releaseBody: 'Desktop builds for Windows, Linux, and macOS. Connects to https://airami-web.fly.dev by default (switchable via the settings button in the top bar).'
           releaseDraft: true
           prerelease: false

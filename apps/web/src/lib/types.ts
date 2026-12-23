@@ -215,10 +215,11 @@ export const LABEL_COLOR: Record<Label, string> = {
 	BAHAYA: 'var(--led-bahaya)'
 };
 
-export const LABEL_HEX: Record<Label, string> = {
-	AMAN: '#0aac23',
-	BERESIKO: '#fbb315',
-	BAHAYA: '#dc3c3d'
+/** CSS classes that tint .pill and .notice (app.css) */
+export const LABEL_TONE: Record<Label, string> = {
+	AMAN: 'tone-aman',
+	BERESIKO: 'tone-beresiko',
+	BAHAYA: 'tone-bahaya'
 };
 
 export const LABEL_TEXT_COLOR: Record<Label, string> = {

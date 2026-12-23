@@ -2,14 +2,15 @@
 	import uPlot from 'uplot';
 	import 'uplot/dist/uPlot.min.css';
 	import { onMount } from 'svelte';
-	import { LABEL_HEX, type Label } from '$lib/types';
+	import { formatClock } from '$lib/format';
+	import { LABELS, LABEL_COLOR, type Label } from '$lib/types';
 
 	export interface ChartSeries {
 		label: string;
 		values: Array<number | null>;
+		/** CSS colour; `var(--token)` follows the theme */
 		color: string;
 		width?: number;
-		dash?: number[];
 	}
 
 	let {
@@ -30,98 +31,103 @@
 		unit?: string;
 		digits?: number;
 		yRange?: [number, number] | null;
+		/** Condition per timestamp, drawn as a coloured strip under the plot */
 		conditions?: Array<Label | null> | null;
-		forecastPoint?: { ts: number; value: number; color?: string } | null;
+		/** Continues the first series as a dashed line */
+		forecastPoint?: { ts: number; value: number } | null;
 	} = $props();
 
 	let container: HTMLDivElement | undefined = $state();
 	let chart: uPlot | null = null;
-	let resizeObserver: ResizeObserver | null = null;
-	let themeObserver: MutationObserver | null = null;
-	let isDark = $state(true);
+	let isDark = $state(typeof document !== 'undefined' && document.documentElement.classList.contains('dark'));
 
-	function readTheme() {
-		if (typeof document === 'undefined') return;
-		isDark = document.documentElement.classList.contains('dark');
+	const STRIP_HEIGHT = 5;
+	/** Longer pauses count as "no data"; matches SESSION_GAP_S in services/api */
+	const MAX_GAP_S = 30;
+
+	/** Canvas cannot use CSS variables, so resolve them against the current theme. */
+	function cssColor(color: string): string {
+		const token = color.match(/^var\((--[\w-]+)\)$/)?.[1];
+		return token ? getComputedStyle(document.documentElement).getPropertyValue(token).trim() : color;
+	}
+
+	function formatValue(v: number | null | undefined): string {
+		return v == null ? '–' : `${v.toFixed(digits)}${unit}`;
+	}
+
+	function chartHeight(width: number): number {
+		return width < 520 ? Math.min(height, 190) : height;
 	}
 
 	function buildData(): uPlot.AlignedData {
-		const ts = [...timestamps];
-		const cols: Array<Array<number | null>> = series.map((s) => [...s.values]);
-		if (forecastPoint && ts.length > 0 && series.length > 0) {
-			ts.push(forecastPoint.ts);
-			cols.forEach((col, i) => {
-				if (i === 0) col.push(forecastPoint.value);
-				else col.push(null);
+		const columns: Array<Array<number | null>> = [[...timestamps], ...series.map((s) => [...s.values])];
+		if (forecastPoint) {
+			const last = timestamps.length - 1;
+			columns.push(timestamps.map((_, i) => (i === last ? series[0].values[last] : null)));
+			columns.forEach((column, i) => {
+				if (i === 0) column.push(forecastPoint.ts);
+				else column.push(i === columns.length - 1 ? forecastPoint.value : null);
 			});
 		}
-		return [ts, ...cols] as uPlot.AlignedData;
+		return columns as uPlot.AlignedData;
+	}
+
+	function drawConditions(u: uPlot) {
+		if (!conditions || conditions.length !== timestamps.length) return;
+		const { ctx, bbox } = u;
+		const ratio = uPlot.pxRatio;
+		const y = bbox.top + bbox.height + 4 * ratio;
+		const colors = LABELS.map((l) => cssColor(LABEL_COLOR[l]));
+		let start = 0;
+		ctx.save();
+		for (let i = 1; i <= conditions.length; i++) {
+			const last = timestamps[i - 1];
+			const next = timestamps[i] ?? Infinity;
+			const continuous = next - last <= MAX_GAP_S;
+			if (continuous && conditions[i] === conditions[start]) continue;
+			const label = conditions[start];
+			if (label) {
+				const from = u.valToPos(timestamps[start], 'x', true);
+				const to = u.valToPos(continuous ? next : last, 'x', true);
+				ctx.fillStyle = colors[LABELS.indexOf(label)];
+				ctx.fillRect(from, y, Math.max(ratio, to - from), STRIP_HEIGHT * ratio);
+			}
+			start = i;
+		}
+		ctx.restore();
 	}
 
 	function buildOptions(width: number): uPlot.Options {
-		const axisColor = isDark ? '#8c8c96' : '#52525b';
-		const gridColor = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(24,24,27,0.08)';
-		const hasForecast = Boolean(forecastPoint && timestamps.length > 0);
-		const lastIdx = timestamps.length - 1;
+		const axis = cssColor('var(--axis)');
+		const grid = cssColor('var(--grid)');
+		const colors = series.map((s) => cssColor(s.color));
+		const last = timestamps.length - 1;
 
-		const uSeries: uPlot.Series[] = [
-			{
-				label: 'Time',
-				value: (_u, v) => {
-					if (v == null) return '–';
-					const d = new Date(v * 1000);
-					return d.toLocaleTimeString('en-GB', { hour12: false });
-				}
-			},
-			...series.map((s, idx) => ({
-				label: s.label,
-				stroke: s.color,
-				width: s.width ?? 1.75,
-				dash: s.dash,
-				spanGaps: true,
-				points: {
-					show: hasForecast && idx === 0 ? (_u: uPlot, _si: number, i: number) => i >= lastIdx : false,
-					size: 6,
-					fill: s.color
-				},
-				value: (_u: uPlot, v: number | null) =>
-					v == null ? '–' : `${v.toFixed(digits)}${unit}`
-			}))
-		];
-
-		const hooks: uPlot.Hooks.Arrays = {};
-		if (hasForecast) {
-			hooks.draw = [
-				(u) => {
-					const ctx = u.ctx;
-					const x0 = u.valToPos(timestamps[lastIdx], 'x', true);
-					const x1 = u.valToPos(forecastPoint!.ts, 'x', true);
-					const yVal = series[0].values[lastIdx];
-					if (yVal == null) return;
-					const y0 = u.valToPos(yVal, 'y', true);
-					const y1 = u.valToPos(forecastPoint!.value, 'y', true);
-					ctx.save();
-					ctx.strokeStyle = forecastPoint!.color ?? (isDark ? '#8fb0f2' : '#2b63d9');
-					ctx.lineWidth = 1.5;
-					ctx.setLineDash([4, 4]);
-					ctx.beginPath();
-					ctx.moveTo(x0, y0);
-					ctx.lineTo(x1, y1);
-					ctx.stroke();
-					ctx.setLineDash([]);
-					ctx.fillStyle = forecastPoint!.color ?? (isDark ? '#8fb0f2' : '#2b63d9');
-					ctx.beginPath();
-					ctx.arc(x1, y1, 3.5, 0, Math.PI * 2);
-					ctx.fill();
-					ctx.restore();
-				}
-			];
+		const plotted: uPlot.Series[] = series.map((s, i) => ({
+			label: s.label,
+			stroke: colors[i],
+			width: s.width ?? 1.75,
+			spanGaps: true,
+			points: { show: false },
+			// Without a hovered point the legend shows the latest reading
+			value: (_u, v, _i, hovered) => formatValue(hovered === null ? s.values[last] : v)
+		}));
+		if (forecastPoint) {
+			colors.push(colors[0]);
+			plotted.push({
+				label: '+5 min',
+				stroke: colors[0],
+				width: 1.5,
+				dash: [4, 4],
+				points: { show: true, filter: () => [last + 1], size: 7, width: 1.5, stroke: colors[0], fill: colors[0] },
+				value: () => formatValue(forecastPoint.value)
+			});
 		}
 
 		return {
-			width: Math.max(240, Math.floor(width)),
-			height,
-			padding: [10, 10, 0, 0],
+			width,
+			height: chartHeight(width),
+			padding: [8, 18, 0, 0], // right: half a time label
 			cursor: {
 				drag: { x: false, y: false },
 				points: { size: 6 }
@@ -132,123 +138,80 @@
 			},
 			axes: [
 				{
-					stroke: axisColor,
+					stroke: axis,
 					grid: { show: false },
-					ticks: { show: true, stroke: gridColor, size: 4 },
+					ticks: { show: false },
+					gap: conditions ? STRIP_HEIGHT + 10 : 8,
+					size: conditions ? 34 : 28,
 					font: '11px "IBM Plex Mono", monospace',
-					values: (_u, vals) =>
-						vals.map((v) =>
-							new Date(v * 1000).toLocaleTimeString('en-GB', {
-								hour: '2-digit',
-								minute: '2-digit',
-								hour12: false
-							})
-						)
+					values: (_u, ticks) => ticks.map(formatClock)
 				},
 				{
-					stroke: axisColor,
-					grid: { show: true, stroke: gridColor, width: 1 },
+					stroke: axis,
+					grid: { show: true, stroke: grid, width: 1 },
 					ticks: { show: false },
-					size: 44,
+					gap: 6,
+					size: 40,
 					font: '11px "IBM Plex Mono", monospace',
-					values: (_u, vals) => vals.map((v) => `${v.toFixed(digits > 0 && Math.abs(v) < 10 ? 1 : 0)}`)
+					values: (_u, ticks, _axis, _space, step) => ticks.map((v) => v.toFixed(Number.isInteger(step) ? 0 : 1))
 				}
 			],
-			legend: { show: true, live: true },
-			series: uSeries,
-			hooks
+			legend: {
+				markers: { width: 0, fill: (_u, i) => colors[i - 1] }
+			},
+			series: [
+				{
+					label: '',
+					value: (_u, v, _i, hovered) =>
+						new Date((hovered === null ? timestamps[last] : v) * 1000).toLocaleTimeString('en-GB', { hour12: false })
+				},
+				...plotted
+			],
+			hooks: { draw: [drawConditions] }
 		};
 	}
 
-	function recreateChart() {
-		if (!container || timestamps.length < 2) {
-			chart?.destroy();
-			chart = null;
-			return;
-		}
-		const width = container.clientWidth || 320;
-		chart?.destroy();
-		chart = new uPlot(buildOptions(width), buildData(), container);
-	}
-
 	onMount(() => {
-		readTheme();
-		recreateChart();
-		if (container) {
-			resizeObserver = new ResizeObserver((entries) => {
-				const w = entries[0]?.contentRect.width ?? 0;
-				if (chart && w > 0) {
-					chart.setSize({ width: Math.floor(w), height });
-				}
-			});
-			resizeObserver.observe(container);
-		}
-		themeObserver = new MutationObserver(() => {
-			const prev = isDark;
-			readTheme();
-			if (prev !== isDark) recreateChart();
-		});
-		themeObserver.observe(document.documentElement, {
-			attributes: true,
-			attributeFilter: ['class']
-		});
+		const root = document.documentElement;
+		const observer = new MutationObserver(() => (isDark = root.classList.contains('dark')));
+		observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+		return () => observer.disconnect();
+	});
+
+	$effect(() => {
+		if (!container) return;
+		void isDark; // rebuild on theme change: colours are baked into the canvas
+		chart = new uPlot(buildOptions(container.clientWidth), buildData(), container);
 		return () => {
-			resizeObserver?.disconnect();
-			themeObserver?.disconnect();
 			chart?.destroy();
 			chart = null;
 		};
 	});
 
 	$effect(() => {
-		// Track reactive inputs explicitly
-		const _len = timestamps.length;
-		const _fc = forecastPoint?.ts ?? null;
-		const _fv = forecastPoint?.value ?? null;
-		const _seriesKey = series.map((s) => `${s.label}:${s.values[s.values.length - 1]}`).join('|');
-		void _len;
-		void _fc;
-		void _fv;
-		void _seriesKey;
 		if (!container) return;
-		recreateChart();
+		const observer = new ResizeObserver(([entry]) => {
+			const width = Math.floor(entry.contentRect.width);
+			if (width > 0) chart?.setSize({ width, height: chartHeight(width) });
+		});
+		observer.observe(container);
+		return () => observer.disconnect();
 	});
 </script>
 
-<div class="w-full">
+<div class="w-full min-w-0">
 	{#if title}
-		<div class="mb-2 flex items-center justify-between gap-2">
-			<h4 class="text-xs font-medium tracking-wide text-[var(--muted)] uppercase">{title}</h4>
-			{#if forecastPoint}
-				<span class="tabular text-[11px] text-[var(--accent-text)]">
-					+5m → {forecastPoint.value.toFixed(digits)}{unit}
-				</span>
-			{/if}
-		</div>
+		<h4 class="mb-2 text-xs font-medium text-[var(--muted)]">{title}</h4>
 	{/if}
 
 	{#if timestamps.length < 2}
 		<div
-			class="flex items-center justify-center rounded-lg border border-dashed border-[var(--border)] text-xs text-[var(--muted)]"
+			class="well grid place-items-center border-dashed text-xs text-[var(--muted)] max-sm:max-h-[190px]"
 			style="height: {height}px"
 		>
 			Waiting for more samples to plot time-series
 		</div>
 	{:else}
 		<div bind:this={container} class="w-full overflow-hidden"></div>
-		{#if conditions && conditions.length === timestamps.length}
-			<div
-				class="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-2)]"
-				aria-label="Condition timeline"
-			>
-				{#each conditions as c, i (i)}
-					<div
-						class="h-full flex-1"
-						style="background-color: {c ? LABEL_HEX[c] : 'transparent'}"
-						title={c ?? 'No prediction'}
-					></div>
-				{/each}
-			</div>
-		{/if}
 	{/if}
 </div>

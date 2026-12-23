@@ -167,6 +167,14 @@ class AiramiRealtimeStore {
 		const age = this.ageSec;
 		return age === null || age > threshold;
 	}
+
+	/** Whether the ESP32 runs the same model as the dashboard; `null` when either version is unknown. */
+	get modelSync(): 'synced' | 'outdated' | null {
+		const onDevice = this.latest?.device_model;
+		const trained = this.metrics?.classifier?.trained_at;
+		if (!onDevice || !trained) return null;
+		return onDevice === trained ? 'synced' : 'outdated';
+	}
 }
 
 export const realtime = new AiramiRealtimeStore();
