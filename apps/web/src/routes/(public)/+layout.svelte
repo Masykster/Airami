@@ -4,6 +4,7 @@
 	import Icon, { type IconName } from '$lib/components/Icon.svelte';
 	import TabBar from '$lib/components/TabBar.svelte';
 	import { i18n, type Locale } from '$lib/i18n/i18n.svelte';
+	import { DEFAULT_CLOUD_API } from '$lib/platform';
 	import { theme } from '$lib/theme.svelte';
 
 	let { children } = $props();
@@ -30,6 +31,17 @@
 
 <svelte:head>
 	<meta name="description" content={t.meta.description} />
+	<link rel="canonical" href="{DEFAULT_CLOUD_API}{page.url.pathname}" />
+	<!-- Preview when someone shares a link -->
+	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="Airami" />
+	<meta property="og:title" content={t.landing.title} />
+	<meta property="og:description" content={t.meta.description} />
+	<meta property="og:url" content="{DEFAULT_CLOUD_API}{page.url.pathname}" />
+	<meta property="og:image" content="{DEFAULT_CLOUD_API}/og.jpg" />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="630" />
+	<meta name="twitter:card" content="summary_large_image" />
 </svelte:head>
 
 <a
