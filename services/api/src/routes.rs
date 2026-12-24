@@ -1,10 +1,12 @@
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use axum::extract::{Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -154,15 +156,60 @@ pub fn build_router(state: Arc<AppState>) -> Router {
 
     if let Some(dist) = &state.config.web_dist {
         if dist.is_dir() {
-            let index = dist.join("index.html");
-            let serve = ServeDir::new(dist)
-                .append_index_html_on_directories(true)
-                .fallback(ServeFile::new(index));
-            router = router.fallback_service(serve);
+            router = serve_site(router, dist);
         }
     }
 
     router
+}
+
+/// Serves the prerendered site. SvelteKit writes `/status` as `status.html`, which `ServeDir` cannot
+/// find by address, so each page gets its own route. Unknown addresses get the empty app shell with a
+/// 404, and the app shows its error page.
+fn serve_site(router: Router, dist: &Path) -> Router {
+    // The build writes a compressed copy next to each file
+    let file = |path: &Path| ServeFile::new(path).precompressed_br().precompressed_gzip();
+    let mut site = Router::new();
+    let mut folders = vec![dist.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for path in std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|entry| entry.path()) {
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let page = path
+                .strip_prefix(dist)
+                .ok()
+                .and_then(Path::to_str)
+                .and_then(|file| file.strip_suffix(".html"));
+            match page {
+                None | Some("index" | "200") => {}
+                Some(page) => {
+                    let address = format!("/{}", page.replace('\\', "/"));
+                    site = site.route_service(&address, file(&path));
+                }
+            }
+        }
+    }
+    let files = ServeDir::new(dist)
+        .precompressed_br()
+        .precompressed_gzip()
+        .not_found_service(file(&dist.join("200.html")));
+    router.merge(site.fallback_service(files).layer(middleware::from_fn(cache_rules)))
+}
+
+/// Hashed files never change. Browsers must ask again for everything else: a page stored before a
+/// release would load files that no longer exist.
+async fn cache_rules(request: Request, next: Next) -> Response {
+    let hashed = request.uri().path().starts_with("/_app/immutable/");
+    let mut response = next.run(request).await;
+    let rule = if hashed && response.status() != StatusCode::NOT_FOUND {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(rule));
+    response
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -1039,6 +1086,37 @@ mod tests {
         state.simulator.set_running(true);
         let (latest, history, _) = load_assistant_inputs(&state).await;
         assert_eq!((latest["source"].as_str(), history.len()), (Some("device"), 1));
+    }
+
+    #[tokio::test]
+    async fn serves_prerendered_pages_by_address() {
+        let site = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(site.path().join("_app/immutable")).unwrap();
+        std::fs::create_dir(site.path().join("dev")).unwrap();
+        for file in [
+            "index.html", "status.html", "dev.html", "dev/live.html", "200.html", "robots.txt", "_app/immutable/a.js",
+        ] {
+            std::fs::write(site.path().join(file), file).unwrap();
+        }
+        let app = serve_site(Router::new(), site.path());
+        let hashed = "public, max-age=31536000, immutable";
+        for (address, status, file, cache) in [
+            ("/", StatusCode::OK, "index.html", "no-cache"),
+            ("/status", StatusCode::OK, "status.html", "no-cache"),
+            ("/dev", StatusCode::OK, "dev.html", "no-cache"),
+            ("/dev/live", StatusCode::OK, "dev/live.html", "no-cache"),
+            ("/robots.txt", StatusCode::OK, "robots.txt", "no-cache"),
+            ("/_app/immutable/a.js", StatusCode::OK, "_app/immutable/a.js", hashed),
+            ("/_app/immutable/old.js", StatusCode::NOT_FOUND, "200.html", "no-cache"),
+            ("/nope", StatusCode::NOT_FOUND, "200.html", "no-cache"),
+            ("/../Cargo.toml", StatusCode::NOT_FOUND, "200.html", "no-cache"),
+        ] {
+            let response = app.clone().oneshot(Request::get(address).body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(response.status(), status, "{address}");
+            assert_eq!(response.headers()[header::CACHE_CONTROL], cache, "{address}");
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(body, file, "{address}");
+        }
     }
 
     #[test]

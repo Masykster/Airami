@@ -8,7 +8,7 @@ const config = {
 		adapter: adapter({
 			pages: 'build',
 			assets: 'build',
-			fallback: 'index.html',
+			fallback: '200.html', // index.html is the prerendered landing page
 			precompress: true,
 			strict: true
 		})
