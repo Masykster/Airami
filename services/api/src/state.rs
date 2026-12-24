@@ -1,14 +1,17 @@
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tokio::sync::{broadcast, mpsc, RwLock};
+use tokio::sync::{broadcast, mpsc, Mutex, RwLock};
 use tracing::warn;
 
+use crate::access::{DownloadTokens, RateLimiter};
 use crate::config::{AppConfig, OFFLINE_AFTER_S};
 use crate::db::Db;
 use crate::ml_client::MlClient;
+use crate::overview::HistoryOverview;
 use crate::simulator::{SimulatorHandle, SCENARIO_NAMES, SIM_INTERVAL_S};
 use crate::telemetry::{
     actuation_for, now_unix_s, parse_telemetry, ForecastSnapshot, RuntimeStatus, TelemetryRow,
@@ -30,6 +33,12 @@ pub struct AppState {
     pub mqtt_error: RwLock<Option<String>>,
     pub latest_forecast: RwLock<Option<ForecastSnapshot>>,
     pub cached_metrics: RwLock<Option<Value>>,
+    pub auth_failures: RateLimiter,
+    pub assistant_per_client: RateLimiter,
+    pub assistant_total: RateLimiter,
+    pub download_tokens: DownloadTokens,
+    /// Keyed by range and source. Held while computing, so a burst of visitors costs one query.
+    pub overview_cache: Mutex<HashMap<(u64, Option<&'static str>), (Instant, HistoryOverview)>>,
 }
 
 impl AppState {
@@ -40,6 +49,11 @@ impl AppState {
             simulator.set_running(true);
         }
         Arc::new(Self {
+            auth_failures: RateLimiter::new(10, Duration::from_secs(15 * 60)),
+            assistant_per_client: RateLimiter::new(config.assistant_hourly_limit, Duration::from_secs(3600)),
+            assistant_total: RateLimiter::new(config.assistant_daily_limit, Duration::from_secs(24 * 3600)),
+            download_tokens: DownloadTokens::new(Duration::from_secs(60)),
+            overview_cache: Mutex::new(HashMap::new()),
             config,
             db,
             ml,
