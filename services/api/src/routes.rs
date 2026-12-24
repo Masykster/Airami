@@ -685,18 +685,20 @@ async fn model_edge_export(State(state): State<Arc<AppState>>, headers: HeaderMa
     (code, Json(body)).into_response()
 }
 
+/// The readings behind the public status page: the ESP32's, unless only the simulator is running.
 async fn load_assistant_inputs(state: &AppState) -> (serde_json::Value, Vec<crate::telemetry::TelemetryRow>, Option<crate::telemetry::ForecastSnapshot>) {
     let db = state.db.clone();
-    let latest = tokio::task::spawn_blocking(move || db.latest(None))
+    let simulated = state.simulator.is_running() && !state.device_online();
+    let source = if simulated { "sim" } else { "device" };
+    let latest = tokio::task::spawn_blocking(move || db.latest(Some(source)))
         .await
         .ok()
         .and_then(Result::ok)
         .flatten();
-    let history = if let Some(ref l) = latest {
+    let history = if latest.is_some() {
         let db2 = state.db.clone();
-        let src = l.source.clone();
         let since = now_unix_s() - 1800.0;
-        tokio::task::spawn_blocking(move || db2.history(since, Some(&src), Some(400)))
+        tokio::task::spawn_blocking(move || db2.history(since, Some(source), Some(400)))
             .await
             .ok()
             .and_then(Result::ok)
@@ -704,7 +706,9 @@ async fn load_assistant_inputs(state: &AppState) -> (serde_json::Value, Vec<crat
     } else {
         Vec::new()
     };
-    let forecast = state.latest_forecast.read().await.clone();
+    // The stored forecast belongs to the newest reading, so it is as old as that one
+    let current = latest.as_ref().is_some_and(|r| now_unix_s() - r.ts <= OFFLINE_AFTER_S);
+    let forecast = if current { state.latest_forecast.read().await.clone() } else { None };
     let latest_val = latest
         .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
         .unwrap_or(serde_json::Value::Null);
@@ -757,7 +761,6 @@ fn prepare_chat(mut turns: Vec<ChatTurn>) -> Result<Vec<ChatTurn>, &'static str>
 }
 
 /// Public, but limited per visitor and per day. The control password lifts the limits.
-
 async fn assistant_chat(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -1021,6 +1024,21 @@ mod tests {
         assert_eq!(ask("3.3.3.3", None, question()).await.0, StatusCode::TOO_MANY_REQUESTS, "daily total");
         assert_eq!(ask("3.3.3.3", Some("pw"), question()).await.0, accepted, "password lifts the limits");
         assert_eq!(ask("3.3.3.3", Some("nope"), question()).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn the_esp32_takes_precedence_over_the_simulator() {
+        let (state, _tmp) = test_state(None);
+        let reading = |t: f64| serde_json::json!({ "temperature": t, "humidity": 60.0 });
+
+        assert!(state.ingest(reading(20.0), "sim").await.is_some());
+        assert!(!state.device_online());
+        assert!(state.ingest(reading(30.0), "device").await.is_some());
+        assert!(state.device_online());
+        assert!(state.ingest(reading(20.0), "sim").await.is_none(), "dropped while the ESP32 is online");
+        state.simulator.set_running(true);
+        let (latest, history, _) = load_assistant_inputs(&state).await;
+        assert_eq!((latest["source"].as_str(), history.len()), (Some("device"), 1));
     }
 
     #[test]

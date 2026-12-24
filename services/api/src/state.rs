@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,8 @@ pub struct AppState {
     pub llm_configured: AtomicBool,
     pub recording_label: RwLock<Option<String>>,
     pub mqtt_connected: AtomicBool,
+    /// Time of the ESP32's newest reading, as `f64` bits
+    last_device_ts: AtomicU64,
     pub mqtt_error: RwLock<Option<String>>,
     pub latest_forecast: RwLock<Option<ForecastSnapshot>>,
     pub cached_metrics: RwLock<Option<Value>>,
@@ -65,6 +67,7 @@ impl AppState {
             llm_configured: AtomicBool::new(false),
             recording_label: RwLock::new(None),
             mqtt_connected: AtomicBool::new(false),
+            last_device_ts: AtomicU64::new(0),
             mqtt_error: RwLock::new(None),
             latest_forecast: RwLock::new(None),
             cached_metrics: RwLock::new(None),
@@ -126,11 +129,23 @@ impl AppState {
         }
     }
 
+    pub fn device_online(&self) -> bool {
+        now_unix_s() - f64::from_bits(self.last_device_ts.load(Ordering::Relaxed)) <= OFFLINE_AFTER_S
+    }
+
+    /// Stores and broadcasts one reading. Simulated ones are dropped while the ESP32 is online, so that
+    /// nobody sees them mixed with the real status.
     pub async fn ingest(&self, payload: Value, source: &str) -> Option<TelemetryRow> {
+        if source == "sim" && self.device_online() {
+            return None;
+        }
         let parsed = parse_telemetry(&payload)?;
         let mut row = parsed.row;
         row.ts = now_unix_s();
         row.source = source.to_string();
+        if source == "device" {
+            self.last_device_ts.store(row.ts.to_bits(), Ordering::Relaxed);
+        }
         // Invariant: only real device rows may ever carry a dataset label.
         if source == "device" {
             row.label = self.recording_label.read().await.clone();
