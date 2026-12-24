@@ -5,8 +5,8 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 
-use crate::overview::{HistoryOverview, OverviewBuilder, Reading};
-use crate::telemetry::{TelemetryRow, LABELS, SUMMARY_FIELDS};
+use crate::overview::{reading_level, HistoryOverview, OverviewBuilder, Reading};
+use crate::telemetry::{TelemetryRow, SUMMARY_FIELDS};
 
 const COLUMNS: [(&str, &str); 25] = [
     ("ts", "REAL NOT NULL"),
@@ -256,17 +256,16 @@ impl Db {
     ) -> rusqlite::Result<HistoryOverview> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
-            "SELECT ts, prediction, temperature, humidity, mq2, sg FROM telemetry
+            "SELECT ts, prediction, device_status, temperature, humidity, mq2, sg FROM telemetry
              WHERE ts >= ?1 AND (?2 IS NULL OR source = ?2) ORDER BY ts ASC",
         )?;
         let mut rows = stmt.query(params![from, source])?;
         let mut builder = OverviewBuilder::new(from, to, slot_s);
         while let Some(r) = rows.next()? {
-            let prediction = r.get_ref(1)?.as_str_or_null()?;
             builder.push(Reading {
                 ts: r.get(0)?,
-                level: prediction.and_then(|p| LABELS.iter().position(|l| *l == p)),
-                values: [r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?],
+                level: reading_level(r.get_ref(1)?.as_str_or_null()?, r.get_ref(2)?.as_str_or_null()?),
+                values: [r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?],
             });
         }
         Ok(builder.finish())

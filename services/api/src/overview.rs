@@ -28,6 +28,18 @@ pub struct Reading {
     pub values: [Option<f64>; 4],
 }
 
+/// Condition of one reading as an index into `LABELS`. Keep in step with `readingCondition` in the web app.
+///
+/// The alarm always counts: when a sensor fails, the firmware sounds it and reports BAHAYA while its last
+/// prediction stays the same. Without a prediction, the firmware's own status is all there is.
+pub fn reading_level(prediction: Option<&str>, device_status: Option<&str>) -> Option<usize> {
+    let level = |label: Option<&str>| LABELS.iter().position(|known| Some(*known) == label);
+    match level(device_status) {
+        Some(2) => Some(2),
+        status => level(prediction).or(status),
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Slot {
     pub ts: f64,
@@ -255,6 +267,16 @@ mod tests {
             });
         }
         builder.finish()
+    }
+
+    #[test]
+    fn the_alarm_outranks_the_prediction() {
+        assert_eq!(reading_level(Some("AMAN"), Some("BAHAYA")), Some(2));
+        assert_eq!(reading_level(Some("BAHAYA"), Some("BERESIKO")), Some(2));
+        assert_eq!(reading_level(Some("AMAN"), Some("BERESIKO")), Some(0));
+        assert_eq!(reading_level(None, Some("BERESIKO")), Some(1));
+        assert_eq!(reading_level(Some("AMAN"), None), Some(0));
+        assert_eq!(reading_level(None, Some("booting")), None);
     }
 
     #[test]
