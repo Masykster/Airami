@@ -1,10 +1,13 @@
 import { browser } from '$app/environment';
 import { wsUrl } from './api';
-import { maybeNotifyTransition, syncTrayStatus } from './alerts';
+import { notifyIfWorse, syncTrayStatus } from './alerts';
+import { settledCondition } from './insights';
 import type { ForecastSnapshot, ModelMetrics, RuntimeStatus, TelemetryRow, WsMessage } from './types';
 
 const MAX_RECENT = 360;
 const WINDOW_S = 600;
+/** After this long in the background the connection may be dead without the browser saying so. */
+const SUSPENDED_MS = 30_000;
 
 class AiramiRealtimeStore {
 	connected = $state(false);
@@ -22,20 +25,36 @@ class AiramiRealtimeStore {
 	private socket: WebSocket | null = null;
 	private retryTimer: ReturnType<typeof setTimeout> | null = null;
 	private clockTimer: ReturnType<typeof setInterval> | null = null;
+	/** Server clock minus this device's clock. Phones and PCs can be minutes off, which would look like an outage. */
+	private clockOffsetS = 0;
 	private backoffMs = 500;
 	private started = false;
+	private hiddenAt = 0;
 
 	start() {
 		if (!browser || this.started) return;
 		this.started = true;
 		this.connect();
 		this.clockTimer = setInterval(() => {
-			this.nowSec = Date.now() / 1000;
+			this.nowSec = Date.now() / 1000 + this.clockOffsetS;
 		}, 1000);
+		document.addEventListener('visibilitychange', this.onVisibilityChange);
+		window.addEventListener('online', this.onOnline);
 	}
 
+	/** Phones suspend open pages. Coming back gets a fresh snapshot instead of an old status. */
+	private onVisibilityChange = () => {
+		if (document.hidden) this.hiddenAt = Date.now();
+		else if (Date.now() - this.hiddenAt > SUSPENDED_MS) this.reconnect();
+	};
+
+	private onOnline = () => this.reconnect();
+
 	stop() {
+		if (!this.started) return;
 		this.started = false;
+		document.removeEventListener('visibilitychange', this.onVisibilityChange);
+		window.removeEventListener('online', this.onOnline);
 		if (this.retryTimer) {
 			clearTimeout(this.retryTimer);
 			this.retryTimer = null;
@@ -97,6 +116,8 @@ class AiramiRealtimeStore {
 				try {
 					const msg = JSON.parse(event.data) as WsMessage;
 					if (typeof msg.server_ts === 'number') {
+						this.clockOffsetS = msg.server_ts - receivedMs / 1000;
+						this.nowSec = msg.server_ts;
 						const delta = receivedMs - msg.server_ts * 1000;
 						if (delta >= 0 && delta < 10000) {
 							this.latencyMs = Math.round(delta);
@@ -143,7 +164,7 @@ class AiramiRealtimeStore {
 			return;
 		}
 		if (msg.type === 'telemetry') {
-			const prevLabel = this.latest?.prediction ?? null;
+			const before = settledCondition(this.recent);
 			const row = msg.row;
 			const sourceChanged = this.latest !== null && this.latest.source !== row.source;
 			this.latest = row;
@@ -153,7 +174,7 @@ class AiramiRealtimeStore {
 			base.push(row);
 			this.recent = base.slice(-MAX_RECENT);
 			void syncTrayStatus(row);
-			void maybeNotifyTransition(prevLabel, row.prediction, row);
+			void notifyIfWorse(before, settledCondition(this.recent), row);
 		}
 	}
 

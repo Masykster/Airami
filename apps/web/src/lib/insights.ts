@@ -1,4 +1,4 @@
-import { LABELS, LABEL_TONE, type Label, type TelemetryRow } from './types';
+import { LABELS, LABEL_TONE, type HistoryOverview, type HistorySlot, type Label, type TelemetryRow } from './types';
 
 /** Pure derivations over the realtime window (rows sorted by time, oldest first). */
 
@@ -85,6 +85,25 @@ export function conditionShares(counts: Partial<Record<Label, number>>): Record<
 	return Object.fromEntries(LABELS.map((l) => [l, (counts[l] ?? 0) / total])) as Record<Label, number>;
 }
 
+/** The window as an even grid. Slots without readings are filled with nulls, so charts show the gap. */
+export function evenSlots({ from, to, slot_s, slots }: HistoryOverview): HistorySlot[] {
+	if (slots.length === 0) return [];
+	const byIndex = new Map(slots.map((s) => [Math.round((s.ts - from) / slot_s), s]));
+	return Array.from(
+		{ length: Math.ceil((to - from) / slot_s) },
+		(_, i) =>
+			byIndex.get(i) ?? {
+				ts: from + i * slot_s,
+				readings: 0,
+				temperature: null,
+				humidity: null,
+				mq2: null,
+				sg: null,
+				condition: null
+			}
+	);
+}
+
 /** How long the current condition has held; "10+ min" when it already held at the start of the window. */
 export function stableFor(rows: TelemetryRow[]): string | null {
 	const last = rows.at(-1);
@@ -101,6 +120,50 @@ export function ventState(raw: string | null | undefined): 'open' | 'partial' | 
 	if (raw.startsWith('PART')) return 'partial';
 	if (raw.includes('OPEN')) return 'open';
 	return raw.includes('CLOSE') ? 'closed' : null;
+}
+
+/**
+ * Condition of one reading. The alarm always counts: when a sensor fails, the firmware sounds it and reports
+ * BAHAYA while its last prediction stays the same. Without a prediction, the firmware's own status is all
+ * there is. Keep in step with `reading_level` in services/api.
+ */
+export function readingCondition(row: TelemetryRow): Label | null {
+	const status = LABELS.find((label) => label === row.device_status) ?? null;
+	return status === 'BAHAYA' ? status : (row.prediction ?? status);
+}
+
+/**
+ * Condition to show visitors. The classifier flickers around its decision boundary, so a change only
+ * counts once it holds: two readings in a row for BAHAYA, three for anything else.
+ */
+export function settledCondition(rows: TelemetryRow[]): Label | null {
+	let settled: Label | null = null;
+	let differing = 0;
+	let danger = 0;
+	for (const row of rows) {
+		const condition = readingCondition(row);
+		if (!condition) continue;
+		danger = condition === 'BAHAYA' ? danger + 1 : 0;
+		differing = condition === settled ? 0 : differing + 1;
+		if (settled === null || danger >= 2 || differing >= 3) {
+			settled = condition;
+			differing = 0;
+		}
+	}
+	return settled;
+}
+
+export type SmokeLevel = 'low' | 'medium' | 'high';
+
+/** Same limits as the risk and danger thresholds in main.py. */
+export function smokeLevel(sg: number): SmokeLevel {
+	if (sg < 30) return 'low';
+	return sg < 60 ? 'medium' : 'high';
+}
+
+/** Whether a condition fits the smoke level next to it. The classifier also weighs heat, humidity and light. */
+export function agrees(condition: Label, smoke: SmokeLevel | null): boolean {
+	return smoke === null || (condition === 'AMAN') === (smoke === 'low');
 }
 
 const VENT_CHANGE = { open: 'vent opened', partial: 'vent partly closed', closed: 'vent closed' };

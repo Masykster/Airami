@@ -1,12 +1,13 @@
 <script lang="ts">
-	import { fetchHistory, historyCsvUrl } from '$lib/api';
+	import { download, fetchHistoryOverview, fetchRawHistory, historyCsvPath } from '$lib/api';
 	import ConditionBar from '$lib/components/ConditionBar.svelte';
 	import Icon, { type IconName } from '$lib/components/Icon.svelte';
 	import StatCard from '$lib/components/StatCard.svelte';
 	import UPlotChart from '$lib/components/UPlotChart.svelte';
 	import { formatDateTime, formatPercent } from '$lib/format';
-	import { handleDownloadClick } from '$lib/platform';
-	import type { HistoryResponse } from '$lib/types';
+	import { evenSlots } from '$lib/insights';
+	import { realtime } from '$lib/realtime.svelte';
+	import type { HistoryOverview, TelemetryRow } from '$lib/types';
 
 	const RANGES = [
 		{ key: '15m', label: '15 min' },
@@ -30,10 +31,11 @@
 	];
 
 	let range = $state('24h');
-	let source = $state('sim');
+	let source = $state<string>(realtime.latest?.source ?? 'device');
 	let loading = $state(false);
 	let error = $state<string | null>(null);
-	let data = $state<HistoryResponse | null>(null);
+	let data = $state<HistoryOverview | null>(null);
+	let rawRows = $state<TelemetryRow[] | null>(null);
 	let showTable = $state(false);
 	let openMenu = $state<'range' | 'source' | null>(null);
 
@@ -47,7 +49,8 @@
 		let cancelled = false;
 		loading = true;
 		error = null;
-		fetchHistory(r, s)
+		rawRows = null;
+		fetchHistoryOverview(r, s)
 			.then((res) => {
 				if (!cancelled) data = res;
 			})
@@ -62,14 +65,39 @@
 		};
 	});
 
-	const rows = $derived(data?.rows ?? []);
-	const timestamps = $derived(rows.map((r) => r.ts));
-	const conditions = $derived(rows.map((r) => r.prediction));
-	const csvHref = $derived(historyCsvUrl(range, source));
+	// The readings table is only fetched once it is opened
+	$effect(() => {
+		if (!showTable || rawRows) return;
+		let cancelled = false;
+		fetchRawHistory(range, source, 200)
+			.then((res) => {
+				if (!cancelled) rawRows = res.rows.toReversed();
+			})
+			.catch((err) => {
+				if (!cancelled) error = err instanceof Error ? err.message : 'Failed to load readings';
+			});
+		return () => {
+			cancelled = true;
+		};
+	});
+
+	const readings = $derived(data?.summary.readings ?? 0);
+	const slots = $derived(data ? evenSlots(data) : []);
+	const timestamps = $derived(slots.map((s) => s.ts));
+	const conditions = $derived(slots.map((s) => s.condition));
+
+	async function downloadCsv() {
+		error = null;
+		try {
+			await download(historyCsvPath(range, source));
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Download failed';
+		}
+	}
 </script>
 
 <svelte:head>
-	<title>History — Airami</title>
+	<title>History — Airami Dev</title>
 </svelte:head>
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && (openMenu = null)} />
@@ -132,9 +160,9 @@
 	<div>
 		<h1 class="page-title">History</h1>
 		<p class="mt-1 text-xs text-[var(--muted)]">
-			{#if data && rows.length > 0}
-				<span class="tabular text-[var(--fg)]">{rows.length}</span> readings ·
-				{formatDateTime(rows[0].ts * 1000)} to {formatDateTime(rows[rows.length - 1].ts * 1000)}
+			{#if data && readings > 0}
+				<span class="tabular text-[var(--fg)]">{readings.toLocaleString('en-GB')}</span> readings ·
+				{formatDateTime(data.slots[0].ts * 1000)} to {formatDateTime(data.slots[data.slots.length - 1].ts * 1000)}
 			{:else if loading}
 				Loading history…
 			{:else}
@@ -145,16 +173,10 @@
 
 	<!-- Compact toolbar: export on the left, filters on the right -->
 	<div class="flex items-center justify-between gap-2">
-		<a
-			href={csvHref}
-			download
-			rel="external"
-			onclick={(e) => handleDownloadClick(e, csvHref)}
-			class="btn btn-pill"
-		>
+		<button type="button" onclick={downloadCsv} class="btn btn-pill">
 			<Icon name="download" class="h-3.5 w-3.5 text-[var(--muted)]" />
 			<span><span class="hidden min-[400px]:inline">Download&nbsp;</span>CSV</span>
-		</a>
+		</button>
 
 		<div class="flex items-center gap-2">
 			{@render filterMenu('range', 'Time range', RANGES, range, (k) => (range = k))}
@@ -170,9 +192,9 @@
 				<div class="card h-[118px] animate-pulse"></div>
 			{/each}
 		</div>
-	{:else if data && rows.length === 0}
+	{:else if data && readings === 0}
 		<div class="card border-dashed p-10 text-center text-sm text-[var(--muted)]">
-			No {labelOf(SOURCES, source)} readings in the last {labelOf(RANGES, range)}. Try switching source to <strong>Simulation</strong> or expanding the time range.
+			No {labelOf(SOURCES, source)} readings in the last {labelOf(RANGES, range)}. Try another source or a longer time range.
 		</div>
 	{:else if data}
 		<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -199,10 +221,11 @@
 			<UPlotChart
 				title="Gas score (SG, 0–100)"
 				{timestamps}
-				series={[{ label: 'SG', values: rows.map((r) => r.sg), color: 'var(--accent)', width: 2 }]}
+				series={[{ label: 'SG', values: slots.map((s) => s.sg), color: 'var(--accent)', width: 2 }]}
 				height={240}
 				yRange={[0, 100]}
 				{conditions}
+				step={data.slot_s}
 			/>
 		</div>
 
@@ -211,8 +234,9 @@
 				<UPlotChart
 					title="Temperature (°C)"
 					{timestamps}
-					series={[{ label: 'Temp', values: rows.map((r) => r.temperature), color: 'var(--accent)' }]}
+					series={[{ label: 'Temp', values: slots.map((s) => s.temperature), color: 'var(--accent)' }]}
 					height={200}
+					step={data.slot_s}
 					unit=" °C"
 					digits={1}
 				/>
@@ -221,8 +245,9 @@
 				<UPlotChart
 					title="Humidity (%)"
 					{timestamps}
-					series={[{ label: 'RH', values: rows.map((r) => r.humidity), color: 'var(--series-alt)' }]}
+					series={[{ label: 'RH', values: slots.map((s) => s.humidity), color: 'var(--series-alt)' }]}
 					height={200}
+					step={data.slot_s}
 					unit=" %"
 					digits={0}
 				/>
@@ -256,7 +281,7 @@
 							</tr>
 						</thead>
 						<tbody>
-							{#each rows.slice(-200).reverse() as r (r.id ?? r.ts)}
+							{#each rawRows ?? [] as r (r.id ?? r.ts)}
 								<tr>
 									<td class="text-[var(--muted)]">{formatDateTime(r.ts * 1000)}</td>
 									<td>{r.source}</td>

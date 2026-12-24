@@ -25,8 +25,10 @@ How to answer:
 - Do not open with a greeting, and do not open with what you cannot do. If the user clearly means
   outdoor or regional weather, answer with the device readings and add one short clause that they
   are measured at the device, not an outdoor forecast.
-- If the status is BERESIKO or BAHAYA, end with one or two concrete actions (close windows,
-  wear a mask, leave the area in BAHAYA).
+- If the status is BERESIKO or BAHAYA, end with one or two concrete actions. In BAHAYA, leaving the
+  room comes first. Smoke or gas from indoors (cooking, cigarettes, a gas smell): turn off the source
+  and open windows, and never touch switches or flames when it smells of gas. Smoke from outdoors:
+  close doors and windows and wear a mask. If you do not know where it comes from, say both.
 - Mention the reading's age only if it is older than a few minutes, and say then that it may be stale.
 
 Rules:
@@ -69,6 +71,11 @@ def build_context(
             lines.append(f"  class probabilities: {', '.join(f'{k} {v:.0%}' for k, v in probabilities.items())}")
         else:
             lines.append("Model prediction: not available (no trained model or missing features).")
+        if latest.get("device_status"):
+            lines.append(
+                f"Device status: {latest['device_status']}. It drives the device's lights, alarm, fan and vent, and "
+                "outranks the prediction when it is BAHAYA: the device also reports BAHAYA when a sensor fails."
+            )
         lines.append(
             "Device actuators: "
             f"led={latest.get('led') or 'unknown'}, vent={latest.get('vent') or 'unknown'}, "

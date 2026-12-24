@@ -14,7 +14,7 @@ Stack produksi menggabungkan **SvelteKit 5 + PWA** langsung ke dalam container *
 Semua file `.env`, `.env.*` (kecuali `.env.example`), `*.crt`, `*.pem`, dan `*.key` diabaikan di `.gitignore` root dan `.dockerignore` sehingga kredensial tidak pernah ikut ter-commit atau masuk ke image Docker.
 
 ### Nilai yang Perlu Diisi
-1. **`AIRAMI_CONTROL_PASSWORD`** (wajib untuk deploy publik) — mengunci `/api/command`, `/api/recording`, `/api/dataset/export`, `/api/dataset/discard`, `/api/model/synthetic`, `/api/model/train`, `/api/model/export-edge`, dan `/api/assistant`:
+1. **`AIRAMI_CONTROL_PASSWORD`** (wajib untuk deploy publik) — kunci area developer `/dev` beserta semua API di belakangnya (lihat [Yang terbuka dan yang terkunci](#5-catatan-keamanan--backup)):
    ```powershell
    # PowerShell
    [Convert]::ToBase64String((1..24 | ForEach-Object { Get-Random -Max 256 }))
@@ -93,6 +93,9 @@ Untuk fitur forecast & training di Fly.io, deploy `services/ml/Dockerfile` sebag
 
 ## 5. Catatan Keamanan & Backup
 
-- **Simulator publik:** `POST /api/simulator` saat ini belum dikunci `X-Control-Password` agar tombol *Sim* tetap nyaman dipakai saat demo. Sebelum membuka website ke publik luas, pertimbangkan menguncinya atau menonaktifkan akses publik bila ESP32 asli sudah terhubung.
+- **Yang terbuka dan yang terkunci:** halaman publik hanya memakai `/ws`, `/api/health`, `/api/status`, `/api/live`, `/api/history/summary`, dan `/api/assistant`. Selain itu (perintah alat, simulator, rekaman, dataset, model, riwayat mentah) wajib menyertakan header `X-Control-Password`. Tanpa `AIRAMI_CONTROL_PASSWORD`, semuanya terbuka.
+- **Percobaan password:** 10 kali salah dalam 15 menit memblokir alamat IP tersebut selama jendela waktu itu.
+- **Batas Tanya AI:** `AIRAMI_ASSISTANT_HOURLY_LIMIT` (default 10 pertanyaan per pengunjung per jam) dan `AIRAMI_ASSISTANT_DAILY_LIMIT` (default 200 per hari untuk semua pengunjung) menjaga biaya LLM. Isi `0` untuk mematikan asisten bagi publik.
+- **Alamat pengunjung:** batas per pengunjung membaca header dari `AIRAMI_CLIENT_IP_HEADER`. Nilainya sudah diatur untuk Fly.io (`fly.toml`) dan Caddy (`docker-compose.yml`). Di platform lain, isi dengan header yang selalu ditimpa oleh proxy, karena header yang bisa dikirim pengunjung akan mudah dipalsukan.
 - **Backup SQLite WAL:** Gunakan `sqlite3 /data/airami.db ".backup '/data/backup.db'"` di dalam container `api` (jangan menyalin file `.db` mentah saat WAL aktif menulis).
-- **Sinkronisasi model edge:** Saat mengekspor `edge_model.py` dari container `ml`, hasil tersimpan di volume `airami_edge` (`/edge/edge_model.py`) — unduh melalui tombol download di `/admin/model` atau `docker compose cp ml:/edge/edge_model.py ./edge_model.py`.
+- **Sinkronisasi model edge:** Saat mengekspor `edge_model.py` dari container `ml`, hasil tersimpan di volume `airami_edge` (`/edge/edge_model.py`) — unduh melalui tombol download di `/dev/model` atau `docker compose cp ml:/edge/edge_model.py ./edge_model.py`.

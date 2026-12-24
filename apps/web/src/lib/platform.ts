@@ -87,8 +87,14 @@ export async function openExternal(url: string): Promise<void> {
 	}
 }
 
-export function handleDownloadClick(event: MouseEvent, url: string): void {
-	if (!isTauri()) return;
-	event.preventDefault();
-	void openExternal(url);
+/** App webviews cannot save files themselves, so the Tauri app hands downloads to the system browser. */
+export function startDownload(url: string): void {
+	if (isTauri()) {
+		void openExternal(url);
+		return;
+	}
+	const link = document.createElement('a');
+	link.href = url;
+	link.download = '';
+	link.click();
 }

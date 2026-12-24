@@ -1,0 +1,92 @@
+<!doctype html>
+<!-- Shown by sw.js when a page cannot be fetched. Everything is inline because nothing else can be loaded. -->
+<html lang="id">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<title>Airami</title>
+		<style>
+			:root {
+				--page: linear-gradient(140deg, #d2dae4 0%, #b6c3d2 48%, #95a7bb 100%);
+				--card: rgba(230, 245, 255, 0.4);
+				--border: rgba(255, 255, 255, 0.65);
+				--fg: #1d2430;
+				--muted: #3c4757;
+			}
+			.dark {
+				--page: linear-gradient(140deg, #181d27 0%, #10141b 100%);
+				--card: rgba(160, 184, 250, 0.08);
+				--border: rgba(255, 255, 255, 0.1);
+				--fg: #e8ecf2;
+				--muted: #a3adbd;
+			}
+			body {
+				display: grid;
+				place-items: center;
+				min-height: 100dvh;
+				margin: 0;
+				padding: 1rem;
+				box-sizing: border-box;
+				background: var(--page) fixed;
+				color: var(--fg);
+				font: 1rem/1.5 'IBM Plex Sans', system-ui, sans-serif;
+			}
+			main {
+				max-width: 26rem;
+				padding: 1.75rem;
+				border: 1px solid var(--border);
+				border-radius: 1.25rem;
+				background: var(--card);
+			}
+			h1 {
+				margin: 0;
+				font-size: 1.5rem;
+				line-height: 1.2;
+			}
+			p {
+				margin: 0.75rem 0 0;
+				color: var(--muted);
+			}
+			button {
+				margin-top: 1.25rem;
+				height: 3rem;
+				padding: 0 1.75rem;
+				border: 0;
+				border-radius: 999px;
+				background: #4f46e5;
+				color: #fff;
+				font: inherit;
+				font-weight: 600;
+				cursor: pointer;
+			}
+			[lang='en'] .id,
+			[lang='id'] .en {
+				display: none;
+			}
+		</style>
+		<script>
+			try {
+				if (localStorage.getItem('airami-language') === 'en') document.documentElement.lang = 'en';
+				if (localStorage.getItem('airami-theme') === 'dark') document.documentElement.classList.add('dark');
+			} catch {}
+			addEventListener('online', () => location.reload());
+		</script>
+	</head>
+	<body>
+		<main>
+			<div class="id">
+				<h1>Airami tidak bisa dibuka</h1>
+				<p>Periksa koneksi internet Anda, lalu coba lagi.</p>
+				<p>Kalau ada asap atau bau gas di ruangan, keluar dulu. Untuk sesak napas, hubungi 119.</p>
+			</div>
+			<div class="en">
+				<h1>Airami cannot be opened</h1>
+				<p>Check your internet connection, then try again.</p>
+				<p>If there is smoke or a gas smell in the room, leave first. For trouble breathing, call 119 (Indonesia).</p>
+			</div>
+			<button type="button" onclick="location.reload()">
+				<span class="id">Coba lagi</span><span class="en">Try again</span>
+			</button>
+		</main>
+	</body>
+</html>

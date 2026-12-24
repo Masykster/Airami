@@ -113,7 +113,7 @@
 </script>
 
 <svelte:head>
-	<title>Airami — Realtime Indoor Smoke Monitor</title>
+	<title>Overview — Airami Dev</title>
 </svelte:head>
 
 <div class="flex flex-col gap-5">
@@ -123,8 +123,8 @@
 			<TelemetryStatus />
 		</div>
 		<div class="flex gap-2 max-sm:w-full max-sm:*:flex-1">
-			<a href="/history" class="btn btn-pill">View history</a>
-			<a href="/live" class="btn btn-pill btn-primary">Open live monitor <Icon name="arrow" class="h-3.5 w-3.5" /></a>
+			<a href="/dev/history" class="btn btn-pill">View history</a>
+			<a href="/dev/live" class="btn btn-pill btn-primary">Open live monitor <Icon name="arrow" class="h-3.5 w-3.5" /></a>
 		</div>
 	</div>
 
@@ -266,7 +266,7 @@
 		<article class="device card">
 			<div class="flex items-center justify-between gap-2">
 				<h2 class="text-sm font-semibold">Device state</h2>
-				<a href="/live" class="text-xs font-medium text-[var(--accent-text)] underline underline-offset-3">Open live</a>
+				<a href="/dev/live" class="text-xs font-medium text-[var(--accent-text)] underline underline-offset-3">Open live</a>
 			</div>
 			<ul class="mt-2 divide-y divide-[var(--line)] text-[13px]">
 				{#each deviceChecks as check (check.label)}

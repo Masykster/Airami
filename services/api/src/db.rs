@@ -5,6 +5,7 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 
+use crate::overview::{reading_level, HistoryOverview, OverviewBuilder, Reading};
 use crate::telemetry::{TelemetryRow, SUMMARY_FIELDS};
 
 const COLUMNS: [(&str, &str); 25] = [
@@ -40,6 +41,32 @@ pub struct FieldStats {
     pub min: f64,
     pub mean: f64,
     pub max: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Accumulator {
+    range: Option<(f64, f64)>,
+    sum: f64,
+    count: usize,
+}
+
+impl Accumulator {
+    pub fn add(&mut self, value: Option<f64>) {
+        let Some(v) = value.filter(|v| v.is_finite()) else { return };
+        let (min, max) = self.range.unwrap_or((v, v));
+        self.range = Some((min.min(v), max.max(v)));
+        self.sum += v;
+        self.count += 1;
+    }
+
+    pub fn stats(&self) -> Option<FieldStats> {
+        let (min, max) = self.range?;
+        Some(FieldStats {
+            min: round1(min),
+            mean: round1(self.sum / self.count as f64),
+            max: round1(max),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -219,6 +246,31 @@ impl Db {
         Ok(out)
     }
 
+    /// Streams the window through `OverviewBuilder`, so memory use does not grow with the range.
+    pub fn history_overview(
+        &self,
+        from: f64,
+        to: f64,
+        source: Option<&str>,
+        slot_s: f64,
+    ) -> rusqlite::Result<HistoryOverview> {
+        let conn = self.connect()?;
+        let mut stmt = conn.prepare(
+            "SELECT ts, prediction, device_status, temperature, humidity, mq2, sg FROM telemetry
+             WHERE ts >= ?1 AND (?2 IS NULL OR source = ?2) ORDER BY ts ASC",
+        )?;
+        let mut rows = stmt.query(params![from, source])?;
+        let mut builder = OverviewBuilder::new(from, to, slot_s);
+        while let Some(r) = rows.next()? {
+            builder.push(Reading {
+                ts: r.get(0)?,
+                level: reading_level(r.get_ref(1)?.as_str_or_null()?, r.get_ref(2)?.as_str_or_null()?),
+                values: [r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?],
+            });
+        }
+        Ok(builder.finish())
+    }
+
     pub fn label_counts(&self) -> rusqlite::Result<BTreeMap<String, usize>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
@@ -360,7 +412,7 @@ fn map_row(r: &Row<'_>) -> rusqlite::Result<TelemetryRow> {
     })
 }
 
-fn round1(v: f64) -> f64 {
+pub(crate) fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
@@ -380,29 +432,12 @@ fn field_value(row: &TelemetryRow, name: &str) -> Option<f64> {
 pub fn summarize_history(rows: &[TelemetryRow]) -> HistorySummary {
     let mut fields = BTreeMap::new();
     for name in SUMMARY_FIELDS {
-        let mut min = f64::INFINITY;
-        let mut max = f64::NEG_INFINITY;
-        let mut sum = 0.0;
-        let mut count = 0usize;
+        let mut values = Accumulator::default();
         for row in rows {
-            if let Some(v) = field_value(row, name) {
-                if v.is_finite() {
-                    min = min.min(v);
-                    max = max.max(v);
-                    sum += v;
-                    count += 1;
-                }
-            }
+            values.add(field_value(row, name));
         }
-        if count > 0 {
-            fields.insert(
-                name.to_string(),
-                FieldStats {
-                    min: round1(min),
-                    mean: round1(sum / count as f64),
-                    max: round1(max),
-                },
-            );
+        if let Some(stats) = values.stats() {
+            fields.insert(name.to_string(), stats);
         }
     }
 

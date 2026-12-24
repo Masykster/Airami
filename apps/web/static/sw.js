@@ -1,4 +1,4 @@
-const CACHE_NAME = 'airami-shell-v2';
+const CACHE_NAME = 'airami-shell-v3';
 // Safe to serve cache-first: hashed build output and static assets. Anything else, such as
 // unhashed dev-server modules, would keep showing an old version of the app.
 const STATIC_ASSET = /^\/(_app\/immutable|fonts|icons)\//;
@@ -6,7 +6,7 @@ const STATIC_ASSET = /^\/(_app\/immutable|fonts|icons)\//;
 self.addEventListener('install', (event) => {
 	self.skipWaiting();
 	event.waitUntil(
-		caches.open(CACHE_NAME).then((cache) => cache.addAll(['/manifest.webmanifest', '/icons/icon.svg']))
+		caches.open(CACHE_NAME).then((cache) => cache.addAll(['/offline.html', '/icons/icon.svg']))
 	);
 });
 
@@ -26,7 +26,7 @@ self.addEventListener('fetch', (event) => {
 		return;
 	}
 	if (event.request.mode === 'navigate') {
-		event.respondWith(fetch(event.request).catch(() => caches.match('/index.html')));
+		event.respondWith(fetch(event.request).catch(() => caches.match('/offline.html')));
 		return;
 	}
 	if (!STATIC_ASSET.test(url.pathname)) return;
@@ -44,3 +44,15 @@ self.addEventListener('fetch', (event) => {
 		)
 	);
 });
+
+self.addEventListener('notificationclick', (event) => {
+	event.notification.close();
+	event.waitUntil(openStatus());
+});
+
+async function openStatus() {
+	const [open] = await self.clients.matchAll({ type: 'window' });
+	if (!open) return self.clients.openWindow('/status');
+	await open.focus();
+	if (new URL(open.url).pathname !== '/status') await open.navigate('/status');
+}

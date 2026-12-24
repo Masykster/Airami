@@ -1,19 +1,16 @@
 <!doctype html>
-<html lang="en">
+<html lang="id">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="theme-color" content="#e4ebf4" />
-		<meta
-			name="description"
-			content="Airami v3 — low-latency indoor smoke-exposure monitoring, edge ML classification, and 5-minute air-quality forecasting."
-		/>
 		<link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+		<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 		<link rel="manifest" href="/manifest.webmanifest" />
-		<title>Airami — Realtime Air Quality</title>
 		<script>
 			try {
 				if (localStorage.getItem('airami-theme') === 'dark') document.documentElement.classList.add('dark');
+				if (localStorage.getItem('airami-language') === 'en') document.documentElement.classList.add('translating');
 			} catch {}
 		</script>
 		%sveltekit.head%

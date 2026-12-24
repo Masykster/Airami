@@ -26,6 +26,7 @@ primary_region = "sin"
   AIRAMI_MQTT_DEVICE = "esp32-lab-01"
   AIRAMI_MQTT_TLS = "true"
   AIRAMI_SIM_AUTOSTART = "false"
+  AIRAMI_CLIENT_IP_HEADER = "Fly-Client-IP"
   RUST_LOG = "info,airami_api=info"
 
 [[mounts]]

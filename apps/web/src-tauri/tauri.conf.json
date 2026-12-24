@@ -14,6 +14,7 @@
       {
         "label": "main",
         "title": "Airami",
+        "url": "status",
         "width": 1280,
         "height": 820,
         "minWidth": 380,

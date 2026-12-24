@@ -37,6 +37,10 @@ pub struct AppConfig {
     pub cors_origins: Vec<String>,
     pub mqtt: Option<MqttConfig>,
     pub sim_autostart: bool,
+    /// Header in which the reverse proxy passes the visitor's address. Unset means unknown.
+    pub client_ip_header: Option<String>,
+    pub assistant_hourly_limit: usize,
+    pub assistant_daily_limit: usize,
 }
 
 impl AppConfig {
@@ -105,6 +109,14 @@ impl AppConfig {
             .map(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
             .unwrap_or(false);
 
+        let client_ip_header = env::var("AIRAMI_CLIENT_IP_HEADER")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| v.trim().to_ascii_lowercase());
+        let limit = |name: &str, default: usize| {
+            env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default)
+        };
+
         Self {
             bind,
             db_path,
@@ -115,6 +127,9 @@ impl AppConfig {
             cors_origins,
             mqtt,
             sim_autostart,
+            client_ip_header,
+            assistant_hourly_limit: limit("AIRAMI_ASSISTANT_HOURLY_LIMIT", 10),
+            assistant_daily_limit: limit("AIRAMI_ASSISTANT_DAILY_LIMIT", 200),
         }
     }
 }

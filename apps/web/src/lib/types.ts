@@ -185,6 +185,39 @@ export interface HistoryResponse {
 	rows: TelemetryRow[];
 }
 
+/** Mean values and condition of one evenly sized piece of a time window. */
+export interface HistorySlot {
+	ts: number;
+	readings: number;
+	temperature: number | null;
+	humidity: number | null;
+	mq2: number | null;
+	sg: number | null;
+	/** Without classifier flicker, consistent with the episodes */
+	condition: Label | null;
+}
+
+/** A raised condition that held for at least 30 seconds. */
+export interface HistoryEpisode {
+	start: number;
+	end: number;
+	condition: Exclude<Label, 'AMAN'>;
+	peak_sg: number;
+	ongoing: boolean;
+}
+
+export interface HistoryOverview {
+	from: number;
+	to: number;
+	slot_s: number;
+	/** Seconds covered by classified readings */
+	monitored_s: number;
+	summary: HistorySummary;
+	/** Only slots with readings, oldest first */
+	slots: HistorySlot[];
+	episodes: HistoryEpisode[];
+}
+
 export type WsMessage =
 	| {
 			type: 'snapshot';

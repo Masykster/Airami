@@ -1,29 +1,42 @@
 import { browser } from '$app/environment';
 
-class AdminAuthStore {
-	password = $state('');
+const STORAGE_KEY = 'airami-control-password';
 
-	constructor() {
-		if (browser) {
-			try {
-				this.password = sessionStorage.getItem('airami-control-password') ?? '';
-			} catch {
-				this.password = '';
-			}
+/** Developer password, kept for this browser tab only. */
+class AdminStore {
+	password = $state(readStored());
+	/** True once the server has accepted the password in this visit. */
+	unlocked = $state(false);
+
+	unlock(password: string) {
+		this.password = password;
+		this.unlocked = true;
+		if (!password) return;
+		try {
+			sessionStorage.setItem(STORAGE_KEY, password);
+		} catch {
+			// Without storage the password lasts until the page reloads
 		}
 	}
 
-	set(value: string) {
-		this.password = value;
-		if (browser) {
-			try {
-				if (value) sessionStorage.setItem('airami-control-password', value);
-				else sessionStorage.removeItem('airami-control-password');
-			} catch {
-				// ignore storage errors
-			}
+	lock() {
+		this.password = '';
+		this.unlocked = false;
+		try {
+			sessionStorage.removeItem(STORAGE_KEY);
+		} catch {
+			// Nothing was stored
 		}
 	}
 }
 
-export const admin = new AdminAuthStore();
+function readStored(): string {
+	if (!browser) return '';
+	try {
+		return sessionStorage.getItem(STORAGE_KEY) ?? '';
+	} catch {
+		return '';
+	}
+}
+
+export const admin = new AdminStore();

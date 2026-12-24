@@ -1,14 +1,17 @@
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tokio::sync::{broadcast, mpsc, RwLock};
+use tokio::sync::{broadcast, mpsc, Mutex, RwLock};
 use tracing::warn;
 
+use crate::access::{DownloadTokens, RateLimiter};
 use crate::config::{AppConfig, OFFLINE_AFTER_S};
 use crate::db::Db;
 use crate::ml_client::MlClient;
+use crate::overview::HistoryOverview;
 use crate::simulator::{SimulatorHandle, SCENARIO_NAMES, SIM_INTERVAL_S};
 use crate::telemetry::{
     actuation_for, now_unix_s, parse_telemetry, ForecastSnapshot, RuntimeStatus, TelemetryRow,
@@ -27,9 +30,17 @@ pub struct AppState {
     pub llm_configured: AtomicBool,
     pub recording_label: RwLock<Option<String>>,
     pub mqtt_connected: AtomicBool,
+    /// Time of the ESP32's newest reading, as `f64` bits
+    last_device_ts: AtomicU64,
     pub mqtt_error: RwLock<Option<String>>,
     pub latest_forecast: RwLock<Option<ForecastSnapshot>>,
     pub cached_metrics: RwLock<Option<Value>>,
+    pub auth_failures: RateLimiter,
+    pub assistant_per_client: RateLimiter,
+    pub assistant_total: RateLimiter,
+    pub download_tokens: DownloadTokens,
+    /// Keyed by range and source. Held while computing, so a burst of visitors costs one query.
+    pub overview_cache: Mutex<HashMap<(u64, Option<&'static str>), (Instant, HistoryOverview)>>,
 }
 
 impl AppState {
@@ -40,6 +51,11 @@ impl AppState {
             simulator.set_running(true);
         }
         Arc::new(Self {
+            auth_failures: RateLimiter::new(10, Duration::from_secs(15 * 60)),
+            assistant_per_client: RateLimiter::new(config.assistant_hourly_limit, Duration::from_secs(3600)),
+            assistant_total: RateLimiter::new(config.assistant_daily_limit, Duration::from_secs(24 * 3600)),
+            download_tokens: DownloadTokens::new(Duration::from_secs(60)),
+            overview_cache: Mutex::new(HashMap::new()),
             config,
             db,
             ml,
@@ -51,6 +67,7 @@ impl AppState {
             llm_configured: AtomicBool::new(false),
             recording_label: RwLock::new(None),
             mqtt_connected: AtomicBool::new(false),
+            last_device_ts: AtomicU64::new(0),
             mqtt_error: RwLock::new(None),
             latest_forecast: RwLock::new(None),
             cached_metrics: RwLock::new(None),
@@ -112,11 +129,23 @@ impl AppState {
         }
     }
 
+    pub fn device_online(&self) -> bool {
+        now_unix_s() - f64::from_bits(self.last_device_ts.load(Ordering::Relaxed)) <= OFFLINE_AFTER_S
+    }
+
+    /// Stores and broadcasts one reading. Simulated ones are dropped while the ESP32 is online, so that
+    /// nobody sees them mixed with the real status.
     pub async fn ingest(&self, payload: Value, source: &str) -> Option<TelemetryRow> {
+        if source == "sim" && self.device_online() {
+            return None;
+        }
         let parsed = parse_telemetry(&payload)?;
         let mut row = parsed.row;
         row.ts = now_unix_s();
         row.source = source.to_string();
+        if source == "device" {
+            self.last_device_ts.store(row.ts.to_bits(), Ordering::Relaxed);
+        }
         // Invariant: only real device rows may ever carry a dataset label.
         if source == "device" {
             row.label = self.recording_label.read().await.clone();
