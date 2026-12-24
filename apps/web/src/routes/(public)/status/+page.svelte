@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import ActionSteps from '$lib/components/ActionSteps.svelte';
 	import Icon, { type IconName } from '$lib/components/Icon.svelte';
+	import NotifyToggle from '$lib/components/NotifyToggle.svelte';
 	import SmokeTrend from '$lib/components/SmokeTrend.svelte';
 	import StatusHero from '$lib/components/StatusHero.svelte';
 	import { demo } from '$lib/demo.svelte';
@@ -187,6 +188,8 @@
 					</ul>
 				</section>
 			{/if}
+
+			<NotifyToggle />
 		</div>
 	{/if}
 

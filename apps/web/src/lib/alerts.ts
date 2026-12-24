@@ -1,5 +1,7 @@
+import { i18n } from './i18n/i18n.svelte';
+import { readingCondition } from './insights';
 import { isDesktopTauri, isMobileOs, isTauri } from './platform';
-import type { Label, TelemetryRow } from './types';
+import { LABELS, type Label, type TelemetryRow } from './types';
 
 const ALERTS_ENABLED_KEY = 'airami-alerts-enabled';
 const CHANNEL_ID = 'airami-alerts';
@@ -7,16 +9,17 @@ const COOLDOWN_MS = 60_000;
 
 export type AlertPermission = 'granted' | 'denied' | 'default' | 'unsupported';
 
-const lastSentAt: Record<string, number> = {};
+const lastSentAt: Partial<Record<Label, number>> = {};
 let channelReady = false;
 
+/** On in the installed app, where alerts are the point; on the web only after the visitor turns them on. */
 export function getAlertsEnabled(): boolean {
-	if (typeof window === 'undefined') return true;
+	if (typeof window === 'undefined') return false;
 	try {
 		const raw = localStorage.getItem(ALERTS_ENABLED_KEY);
-		return raw === null ? true : raw === '1';
+		return raw === null ? isTauri() : raw === '1';
 	} catch {
-		return true;
+		return isTauri();
 	}
 }
 
@@ -27,6 +30,10 @@ export function setAlertsEnabled(enabled: boolean): void {
 	} catch {
 		// ignore storage errors
 	}
+}
+
+function webNotifications(): boolean {
+	return typeof window !== 'undefined' && 'Notification' in window && 'serviceWorker' in navigator;
 }
 
 async function ensureAndroidChannel(): Promise<void> {
@@ -54,7 +61,7 @@ async function ensureAndroidChannel(): Promise<void> {
 }
 
 export async function checkAlertPermission(): Promise<AlertPermission> {
-	if (!isTauri()) return 'unsupported';
+	if (!isTauri()) return webNotifications() ? Notification.permission : 'unsupported';
 	try {
 		const { isPermissionGranted } = await import('@tauri-apps/plugin-notification');
 		return (await isPermissionGranted()) ? 'granted' : 'default';
@@ -64,7 +71,7 @@ export async function checkAlertPermission(): Promise<AlertPermission> {
 }
 
 export async function requestAlertPermission(): Promise<AlertPermission> {
-	if (!isTauri()) return 'unsupported';
+	if (!isTauri()) return webNotifications() ? Notification.requestPermission() : 'unsupported';
 	try {
 		await ensureAndroidChannel();
 		const { isPermissionGranted, requestPermission } = await import('@tauri-apps/plugin-notification');
@@ -79,7 +86,10 @@ export async function requestAlertPermission(): Promise<AlertPermission> {
 }
 
 async function sendLocalAlert(title: string, body: string): Promise<boolean> {
-	if (!isTauri()) return false;
+	return isTauri() ? sendAppAlert(title, body) : sendWebAlert(title, body);
+}
+
+async function sendAppAlert(title: string, body: string): Promise<boolean> {
 	try {
 		await ensureAndroidChannel();
 		const { isPermissionGranted, sendNotification } = await import('@tauri-apps/plugin-notification');
@@ -96,42 +106,35 @@ async function sendLocalAlert(title: string, body: string): Promise<boolean> {
 	}
 }
 
-function formatSummary(row: TelemetryRow): string {
-	const parts: string[] = [];
-	if (row.sg != null) parts.push(`SG ${row.sg.toFixed(0)}`);
-	if (row.temperature != null) parts.push(`${row.temperature.toFixed(1)} °C`);
-	if (row.humidity != null) parts.push(`RH ${Math.round(row.humidity)}%`);
-	if (row.source === 'sim') parts.push('simulation');
-	return parts.length > 0 ? parts.join(' · ') : 'New sensor reading received.';
+async function sendWebAlert(title: string, body: string): Promise<boolean> {
+	if (!webNotifications() || Notification.permission !== 'granted') return false;
+	// One tag, so a newer status replaces the older notification instead of piling up
+	const options = { body, tag: 'airami-status', icon: '/icons/icon-192.png', lang: i18n.locale };
+	try {
+		// Android only shows notifications that come from the service worker
+		const worker = await navigator.serviceWorker.getRegistration();
+		if (worker) await worker.showNotification(title, options);
+		else new Notification(title, options);
+		return true;
+	} catch {
+		return false;
+	}
 }
 
-export async function maybeNotifyTransition(
-	prevLabel: Label | null | undefined,
-	nextLabel: Label | null | undefined,
-	row: TelemetryRow
-): Promise<void> {
-	if (!isTauri() || !getAlertsEnabled()) return;
-	if (nextLabel !== 'BERESIKO' && nextLabel !== 'BAHAYA') return;
-	if (prevLabel === nextLabel) return;
+/** Alerts when the settled condition gets worse. Simulated and example data never alert anyone. */
+export async function notifyIfWorse(before: Label | null, now: Label | null, row: TelemetryRow): Promise<void> {
+	if (row.source !== 'device' || !now || now === 'AMAN') return;
+	if (before && LABELS.indexOf(now) <= LABELS.indexOf(before)) return;
+	if (!getAlertsEnabled() || Date.now() - (lastSentAt[now] ?? 0) < COOLDOWN_MS) return;
 
-	const now = Date.now();
-	if (now - (lastSentAt[nextLabel] ?? 0) < COOLDOWN_MS) return;
-
-	const title = nextLabel === 'BAHAYA' ? 'Airami — BAHAYA' : 'Airami — BERESIKO';
-	const body =
-		nextLabel === 'BAHAYA'
-			? `Dangerous smoke/gas level. ${formatSummary(row)}`
-			: `Elevated air-quality risk. ${formatSummary(row)}`;
-
-	const ok = await sendLocalAlert(title, body);
-	if (ok) lastSentAt[nextLabel] = now;
+	const { title, body } = i18n.t.alerts[now];
+	if (await sendLocalAlert(title, body)) lastSentAt[now] = Date.now();
 }
 
 export async function sendTestAlert(): Promise<boolean> {
-	if (!isTauri()) return false;
-	const perm = await requestAlertPermission();
-	if (perm !== 'granted') return false;
-	return sendLocalAlert('Airami — Test Alert', 'Notifications are working on this device.');
+	if ((await requestAlertPermission()) !== 'granted') return false;
+	const { title, body } = i18n.t.alerts.test;
+	return sendLocalAlert(title, body);
 }
 
 export async function syncTrayStatus(row: TelemetryRow | null): Promise<void> {
@@ -139,7 +142,7 @@ export async function syncTrayStatus(row: TelemetryRow | null): Promise<void> {
 	try {
 		const { invoke } = await import('@tauri-apps/api/core');
 		await invoke('update_tray_status', {
-			label: row?.prediction ?? null,
+			label: row && readingCondition(row),
 			temp: row?.temperature ?? null,
 			sg: row?.sg ?? null
 		});

@@ -44,3 +44,15 @@ self.addEventListener('fetch', (event) => {
 		)
 	);
 });
+
+self.addEventListener('notificationclick', (event) => {
+	event.notification.close();
+	event.waitUntil(openStatus());
+});
+
+async function openStatus() {
+	const [open] = await self.clients.matchAll({ type: 'window' });
+	if (!open) return self.clients.openWindow('/status');
+	await open.focus();
+	if (new URL(open.url).pathname !== '/status') await open.navigate('/status');
+}
