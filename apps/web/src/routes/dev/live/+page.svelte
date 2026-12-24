@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { realtime } from '$lib/realtime.svelte';
-	import { admin } from '$lib/admin.svelte';
 	import { sendCommand, updateSimulator } from '$lib/api';
 	import { formatDay, formatDuration } from '$lib/format';
 	import { stableFor, trendText } from '$lib/insights';
@@ -8,7 +7,6 @@
 	import DeviceState from '$lib/components/DeviceState.svelte';
 	import ForecastCard from '$lib/components/ForecastCard.svelte';
 	import LedPanel from '$lib/components/LedPanel.svelte';
-	import PasswordField from '$lib/components/PasswordField.svelte';
 	import StatCard from '$lib/components/StatCard.svelte';
 	import TelemetryStatus from '$lib/components/TelemetryStatus.svelte';
 	import UPlotChart from '$lib/components/UPlotChart.svelte';
@@ -55,7 +53,7 @@
 		cmdBusy = cmd;
 		cmdNotice = null;
 		try {
-			await sendCommand(cmd, realtime.status?.control_locked ? admin.password : undefined);
+			await sendCommand(cmd);
 			cmdNotice = { ok: true, text: `Sent ${cmd}` };
 		} catch (err) {
 			cmdNotice = { ok: false, text: err instanceof Error ? err.message : 'Command failed' };
@@ -66,7 +64,7 @@
 </script>
 
 <svelte:head>
-	<title>Live Monitor — Airami</title>
+	<title>Live — Airami Dev</title>
 </svelte:head>
 
 <div class="flex flex-col gap-5">
@@ -192,24 +190,16 @@
 	</div>
 
 	<section class="card p-5">
-		<div class="flex flex-wrap items-center justify-between gap-3">
-			<div>
-				<h2 class="text-sm font-semibold">Device control</h2>
-				<p class="mt-0.5 text-xs text-[var(--muted)]">
-					{#if !realtime.status?.mqtt_configured}
-						MQTT is not configured on the API server. Set <code class="tabular">AIRAMI_MQTT_HOST</code> to enable live commands.
-					{:else if !realtime.status?.mqtt_connected}
-						MQTT disconnected. Commands are disabled until the broker reconnects.
-					{:else}
-						Any manual command switches the ESP32 to MANUAL mode and returns to AUTO after 5 minutes.
-					{/if}
-				</p>
-			</div>
-
-			{#if realtime.status?.control_locked}
-				<PasswordField label="Password" />
+		<h2 class="text-sm font-semibold">Device control</h2>
+		<p class="mt-0.5 text-xs text-[var(--muted)]">
+			{#if !realtime.status?.mqtt_configured}
+				MQTT is not configured on the API server. Set <code class="tabular">AIRAMI_MQTT_HOST</code> to enable live commands.
+			{:else if !realtime.status?.mqtt_connected}
+				MQTT disconnected. Commands are disabled until the broker reconnects.
+			{:else}
+				Any manual command switches the ESP32 to MANUAL mode and returns to AUTO after 5 minutes.
 			{/if}
-		</div>
+		</p>
 
 		{#if cmdNotice}
 			<p class="notice mt-3 {cmdNotice.ok ? 'tone-aman' : 'tone-bahaya'}" role="status">{cmdNotice.text}</p>

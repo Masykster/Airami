@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { formatClock } from '$lib/format';
 	import type { Point } from '$lib/insights';
+	import { smoothPath } from '$lib/smooth-path';
 
 	let {
 		points,
@@ -48,21 +49,6 @@
 
 		return { line: smoothPath(xy), first: xy[0], last: xy[xy.length - 1], bottom, ticks };
 	});
-
-	/** Catmull-Rom spline through the points, as cubic Béziers */
-	function smoothPath(xy: Array<[number, number]>): string {
-		let d = `M${xy[0][0].toFixed(1)},${xy[0][1].toFixed(1)}`;
-		for (let i = 0; i < xy.length - 1; i++) {
-			const p0 = xy[i - 1] ?? xy[i];
-			const p1 = xy[i];
-			const p2 = xy[i + 1];
-			const p3 = xy[i + 2] ?? p2;
-			const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
-			const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
-			d += `C${[...c1, ...c2, ...p2].map((n) => n.toFixed(1)).join(',')}`;
-		}
-		return d;
-	}
 </script>
 
 <div bind:clientWidth={width} class="w-full min-w-0 overflow-hidden" style="height: {height}px">

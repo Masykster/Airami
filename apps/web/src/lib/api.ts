@@ -1,173 +1,147 @@
+import { admin } from './admin.svelte';
+import { getApiBase, getWsUrl, startDownload } from './platform';
 import type {
 	ChatMessage,
 	CommandName,
 	DatasetResponse,
+	HistoryOverview,
 	HistoryResponse,
 	Label,
 	ModelResponse,
 	RuntimeStatus,
+	TelemetryRow,
 	TrainResponse
 } from './types';
 
-import { getApiBase, getWsUrl } from './platform';
-
-export function apiUrl(path: string): string {
-	return `${getApiBase()}${path}`;
+export class ApiError extends Error {
+	constructor(
+		message: string,
+		readonly status: number,
+		/** Seconds to wait after a 429 */
+		readonly retryAfterS: number | null = null
+	) {
+		super(message);
+	}
 }
 
 export function wsUrl(): string {
 	return getWsUrl();
 }
 
-function jsonHeaders(password?: string): Record<string, string> {
-	const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-	if (password) headers['X-Control-Password'] = password;
-	return headers;
-}
-
-async function parseError(res: Response, fallback: string): Promise<string> {
+async function request(path: string, init: RequestInit = {}, password = admin.password): Promise<Response> {
+	const headers = new Headers(init.headers);
+	if (password) headers.set('X-Control-Password', password);
+	const res = await fetch(`${getApiBase()}${path}`, { ...init, headers });
+	if (res.ok) return res;
+	if (res.status === 401) admin.lock();
 	const data = await res.json().catch(() => ({}));
-	return data.detail ?? data.error ?? `${fallback} (${res.status})`;
+	throw new ApiError(
+		data.detail ?? data.error ?? `Request failed (${res.status})`,
+		res.status,
+		data.retry_after_s ?? null
+	);
 }
 
-export async function fetchHistory(range: string, source: string): Promise<HistoryResponse> {
-	const params = new URLSearchParams({ range, source });
-	const res = await fetch(apiUrl(`/api/history?${params.toString()}`));
-	if (!res.ok) throw new Error(await parseError(res, 'History request failed'));
+async function get<T>(path: string): Promise<T> {
+	return (await request(path)).json();
+}
+
+async function post<T>(path: string, body: unknown = {}): Promise<T> {
+	const res = await request(path, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(body)
+	});
 	return res.json();
 }
 
-export function historyCsvUrl(range: string, source: string): string {
-	const params = new URLSearchParams({ range, source });
-	return apiUrl(`/api/history.csv?${params.toString()}`);
+// ── Public ──
+
+export function fetchHistoryOverview(range: string, source: string): Promise<HistoryOverview> {
+	return get(`/api/history/summary?${new URLSearchParams({ range, source })}`);
 }
 
-export async function updateSimulator(payload: {
-	running?: boolean;
-	scenario?: string;
-}): Promise<RuntimeStatus> {
-	const res = await fetch(apiUrl('/api/simulator'), {
-		method: 'POST',
-		headers: jsonHeaders(),
-		body: JSON.stringify(payload)
-	});
-	if (!res.ok) throw new Error(await parseError(res, 'Simulator update failed'));
-	const data = await res.json();
-	return data.status;
+/** Newest reading from the ESP32, even when simulated rows are more recent. */
+export async function fetchLatestDeviceReading(): Promise<TelemetryRow | null> {
+	return (await get<{ latest: TelemetryRow | null }>('/api/live?source=device')).latest;
 }
 
-export async function sendCommand(command: CommandName, password?: string): Promise<void> {
-	const res = await fetch(apiUrl('/api/command'), {
-		method: 'POST',
-		headers: jsonHeaders(password),
-		body: JSON.stringify({ command })
-	});
-	if (!res.ok) throw new Error(await parseError(res, 'Command failed'));
+export function askAssistant(messages: ChatMessage[]): Promise<{ context: string; answer: string }> {
+	return post('/api/assistant', { messages });
 }
 
-export async function fetchDataset(): Promise<DatasetResponse> {
-	const res = await fetch(apiUrl('/api/dataset'));
-	if (!res.ok) throw new Error(await parseError(res, 'Dataset request failed'));
-	return res.json();
+// ── Developer area: these need the control password ──
+
+/** Resolves when the server accepts `password`, or needs none. */
+export async function openSession(password: string): Promise<void> {
+	await request('/api/session', {}, password);
 }
 
-export function datasetCsvUrl(): string {
-	return apiUrl('/api/dataset.csv');
+/** Downloads a protected file. Links cannot carry the password, so the URL gets a one-time token. */
+export async function download(path: string): Promise<void> {
+	const { token } = await post<{ token: string }>('/api/download-token');
+	startDownload(`${getApiBase()}${path}${path.includes('?') ? '&' : '?'}token=${token}`);
 }
 
-export async function setRecording(label: Label | null, password?: string): Promise<Label | null> {
-	const res = await fetch(apiUrl('/api/recording'), {
-		method: 'POST',
-		headers: jsonHeaders(password),
-		body: JSON.stringify({ label })
-	});
-	if (!res.ok) throw new Error(await parseError(res, 'Recording update failed'));
-	const data = await res.json();
-	return data.recording_label ?? null;
+export function historyCsvPath(range: string, source: string): string {
+	return `/api/history.csv?${new URLSearchParams({ range, source })}`;
+}
+export const DATASET_CSV_PATH = '/api/dataset.csv';
+export const EDGE_MODEL_PATH = '/api/model/edge.py';
+
+export function fetchRawHistory(range: string, source: string, limit: number): Promise<HistoryResponse> {
+	return get(`/api/history?${new URLSearchParams({ range, source, limit: String(limit) })}`);
 }
 
-export async function exportDatasetCsv(password?: string): Promise<{ rows: number; path: string }> {
-	const res = await fetch(apiUrl('/api/dataset/export'), {
-		method: 'POST',
-		headers: jsonHeaders(password)
-	});
-	if (!res.ok) throw new Error(await parseError(res, 'Dataset export failed'));
-	return res.json();
+export async function updateSimulator(payload: { running?: boolean; scenario?: string }): Promise<RuntimeStatus> {
+	return (await post<{ status: RuntimeStatus }>('/api/simulator', payload)).status;
 }
 
-export async function discardDatasetLabel(label: Label, password?: string): Promise<number> {
-	const res = await fetch(apiUrl('/api/dataset/discard'), {
-		method: 'POST',
-		headers: jsonHeaders(password),
-		body: JSON.stringify({ label })
-	});
-	if (!res.ok) throw new Error(await parseError(res, 'Discard failed'));
-	const data = await res.json();
-	return data.cleared ?? 0;
+export async function sendCommand(command: CommandName): Promise<void> {
+	await post('/api/command', { command });
 }
 
-export async function fetchModelInfo(): Promise<ModelResponse> {
-	const res = await fetch(apiUrl('/api/model'));
-	if (!res.ok) throw new Error(await parseError(res, 'Model request failed'));
-	return res.json();
+export function fetchDataset(): Promise<DatasetResponse> {
+	return get('/api/dataset');
 }
 
-export async function generateSyntheticDataset(password?: string): Promise<{
+export async function setRecording(label: Label | null): Promise<Label | null> {
+	return (await post<{ recording_label?: Label | null }>('/api/recording', { label })).recording_label ?? null;
+}
+
+export function exportDatasetCsv(): Promise<{ rows: number; path: string }> {
+	return post('/api/dataset/export');
+}
+
+export async function discardDatasetLabel(label: Label): Promise<number> {
+	return (await post<{ cleared?: number }>('/api/dataset/discard', { label })).cleared ?? 0;
+}
+
+export function fetchModelInfo(): Promise<ModelResponse> {
+	return get('/api/model');
+}
+
+export function generateSyntheticDataset(): Promise<{
 	info: { rows: number; name: string };
 	sessions: number;
 	counts: Record<string, number>;
 }> {
-	const res = await fetch(apiUrl('/api/model/synthetic'), {
-		method: 'POST',
-		headers: jsonHeaders(password)
-	});
-	if (!res.ok) throw new Error(await parseError(res, 'Synthetic generation failed'));
-	return res.json();
+	return post('/api/model/synthetic');
 }
 
-export async function trainModels(dataset: 'real' | 'synthetic', password?: string): Promise<TrainResponse> {
-	const res = await fetch(apiUrl('/api/model/train'), {
-		method: 'POST',
-		headers: jsonHeaders(password),
-		body: JSON.stringify({ dataset })
-	});
-	if (!res.ok) throw new Error(await parseError(res, 'Training failed'));
-	return res.json();
+export function trainModels(dataset: 'real' | 'synthetic'): Promise<TrainResponse> {
+	return post('/api/model/train', { dataset });
 }
 
-export async function exportEdgeModel(password?: string): Promise<{
+export function exportEdgeModel(): Promise<{
 	path: string;
 	version: string;
 	synthetic: boolean;
 	size_bytes: number;
 }> {
-	const res = await fetch(apiUrl('/api/model/export-edge'), {
-		method: 'POST',
-		headers: jsonHeaders(password)
-	});
-	if (!res.ok) throw new Error(await parseError(res, 'Edge export failed'));
-	return res.json();
+	return post('/api/model/export-edge');
 }
 
-export function edgeModelDownloadUrl(): string {
-	return apiUrl('/api/model/edge.py');
-}
-
-export async function fetchAssistantContext(): Promise<{ context: string }> {
-	const res = await fetch(apiUrl('/api/assistant/context'));
-	if (!res.ok) throw new Error(await parseError(res, 'Context unavailable'));
-	return res.json();
-}
-
-export async function askAssistant(
-	messages: ChatMessage[],
-	password?: string
-): Promise<{ context: string; answer: string }> {
-	const res = await fetch(apiUrl('/api/assistant'), {
-		method: 'POST',
-		headers: jsonHeaders(password),
-		body: JSON.stringify({ messages })
-	});
-	if (!res.ok) throw new Error(await parseError(res, 'Assistant unavailable'));
-	return res.json();
+export function fetchAssistantContext(): Promise<{ context: string }> {
+	return get('/api/assistant/context');
 }

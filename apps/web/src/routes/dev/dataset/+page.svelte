@@ -1,19 +1,17 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { admin } from '$lib/admin.svelte';
 	import { realtime } from '$lib/realtime.svelte';
 	import {
-		datasetCsvUrl,
+		DATASET_CSV_PATH,
 		discardDatasetLabel,
+		download,
 		exportDatasetCsv,
 		fetchDataset,
 		setRecording
 	} from '$lib/api';
 	import ConditionBar from '$lib/components/ConditionBar.svelte';
-	import PasswordField from '$lib/components/PasswordField.svelte';
 	import Segmented from '$lib/components/Segmented.svelte';
 	import { formatDateTime } from '$lib/format';
-	import { handleDownloadClick } from '$lib/platform';
 	import { LABELS, LABEL_COLOR, type DatasetResponse, type Label } from '$lib/types';
 
 	const LABEL_OPTIONS = LABELS.map((l) => ({ key: l, label: l, color: LABEL_COLOR[l] }));
@@ -25,7 +23,6 @@
 	let busy = $state(false);
 	let notice = $state<{ ok: boolean; text: string } | null>(null);
 
-	const authPw = $derived(realtime.status?.control_locked ? admin.password : undefined);
 	const recordingLabel = $derived(realtime.status?.recording_label ?? dataset?.recording_label ?? null);
 
 	async function load() {
@@ -46,7 +43,7 @@
 		busy = true;
 		notice = null;
 		try {
-			const updated = await setRecording(label, authPw);
+			const updated = await setRecording(label);
 			if (realtime.status) realtime.status.recording_label = updated;
 			notice = { ok: true, text: `Recording ESP32 readings as ${updated}` };
 			await load();
@@ -61,7 +58,7 @@
 		busy = true;
 		notice = null;
 		try {
-			await setRecording(null, authPw);
+			await setRecording(null);
 			if (realtime.status) realtime.status.recording_label = null;
 			notice = { ok: true, text: 'Recording stopped.' };
 			await load();
@@ -76,7 +73,7 @@
 		busy = true;
 		notice = null;
 		try {
-			const res = await exportDatasetCsv(authPw);
+			const res = await exportDatasetCsv();
 			notice = { ok: true, text: `Saved ${res.rows} real ESP32 rows to dataset.csv` };
 			await load();
 		} catch (err) {
@@ -86,11 +83,20 @@
 		}
 	}
 
+	async function downloadCsv() {
+		notice = null;
+		try {
+			await download(DATASET_CSV_PATH);
+		} catch (err) {
+			notice = { ok: false, text: err instanceof Error ? err.message : 'Download failed' };
+		}
+	}
+
 	async function discard() {
 		busy = true;
 		notice = null;
 		try {
-			const cleared = await discardDatasetLabel(discardLabel, authPw);
+			const cleared = await discardDatasetLabel(discardLabel);
 			confirmDiscard = false;
 			notice = { ok: true, text: `Unlabelled ${cleared} ${discardLabel} rows (raw history kept).` };
 			await load();
@@ -107,21 +113,15 @@
 </script>
 
 <svelte:head>
-	<title>Dataset — Airami</title>
+	<title>Dataset — Airami Dev</title>
 </svelte:head>
 
 <div class="flex flex-col gap-5">
-	<div class="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-		<div>
-			<h1 class="page-title">Dataset</h1>
-			<p class="mt-1 max-w-[68ch] text-xs leading-relaxed text-[var(--muted)]">
-				Record real ESP32 readings while staging each condition. Simulated readings are strictly excluded from training datasets.
-			</p>
-		</div>
-
-		{#if realtime.status?.control_locked}
-			<PasswordField />
-		{/if}
+	<div>
+		<h1 class="page-title">Dataset</h1>
+		<p class="mt-1 max-w-[68ch] text-xs leading-relaxed text-[var(--muted)]">
+			Record real ESP32 readings while staging each condition. Simulated readings are strictly excluded from training datasets.
+		</p>
 	</div>
 
 	{#if notice}
@@ -237,15 +237,7 @@
 				<button type="button" disabled={busy || (dataset?.total ?? 0) === 0} onclick={saveCsv} class="btn">
 					Save dataset CSV
 				</button>
-				<a
-					href={datasetCsvUrl()}
-					download
-					rel="external"
-					onclick={(e) => handleDownloadClick(e, datasetCsvUrl())}
-					class="btn"
-				>
-					Download CSV
-				</a>
+				<button type="button" onclick={downloadCsv} class="btn">Download CSV</button>
 			</div>
 		</div>
 

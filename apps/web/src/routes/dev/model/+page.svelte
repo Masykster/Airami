@@ -1,20 +1,17 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { admin } from '$lib/admin.svelte';
-	import { realtime } from '$lib/realtime.svelte';
 	import {
-		edgeModelDownloadUrl,
+		download,
+		EDGE_MODEL_PATH,
 		exportEdgeModel,
 		fetchModelInfo,
 		generateSyntheticDataset,
 		trainModels
 	} from '$lib/api';
 	import ConfusionMatrix from '$lib/components/ConfusionMatrix.svelte';
-	import PasswordField from '$lib/components/PasswordField.svelte';
 	import Segmented from '$lib/components/Segmented.svelte';
 	import StatCard from '$lib/components/StatCard.svelte';
 	import { formatDateTime, formatPercent } from '$lib/format';
-	import { handleDownloadClick } from '$lib/platform';
 	import type { ModelResponse } from '$lib/types';
 
 	type Tab = 'classifier' | 'forecast';
@@ -35,7 +32,6 @@
 	let busy = $state<string | null>(null);
 	let notice = $state<{ ok: boolean; text: string } | null>(null);
 
-	const authPw = $derived(realtime.status?.control_locked ? admin.password : undefined);
 	const clf = $derived(info?.metrics?.classifier ?? null);
 	const fc = $derived(info?.metrics?.forecast ?? null);
 	const selectedFile = $derived(
@@ -66,7 +62,7 @@
 		busy = 'synthetic';
 		notice = null;
 		try {
-			const res = await generateSyntheticDataset(authPw);
+			const res = await generateSyntheticDataset();
 			notice = { ok: true, text: `Generated ${res.info.rows} synthetic rows across ${res.sessions} sessions.` };
 			await load();
 		} catch (err) {
@@ -80,7 +76,7 @@
 		busy = 'train';
 		notice = null;
 		try {
-			const res = await trainModels(trainChoice, authPw);
+			const res = await trainModels(trainChoice);
 			const notes: string[] = [];
 			if (res.classifier_error) notes.push(`Classifier: ${res.classifier_error}`);
 			if (res.forecast_error) notes.push(`Forecast: ${res.forecast_error}`);
@@ -101,7 +97,7 @@
 		busy = 'export';
 		notice = null;
 		try {
-			const res = await exportEdgeModel(authPw);
+			const res = await exportEdgeModel();
 			notice = {
 				ok: true,
 				text: `Wrote edge_model.py (${(res.size_bytes / 1024).toFixed(1)} KiB, version ${res.version}).`
@@ -113,6 +109,15 @@
 		}
 	}
 
+	async function downloadEdge() {
+		notice = null;
+		try {
+			await download(EDGE_MODEL_PATH);
+		} catch (err) {
+			notice = { ok: false, text: err instanceof Error ? err.message : 'Download failed' };
+		}
+	}
+
 	/** Signed difference against a baseline, e.g. "+6.2% vs no trend" */
 	function versus(delta: number, digits: number, suffix: string): string {
 		return `${delta >= 0 ? '+' : ''}${delta.toFixed(digits)}${suffix}`;
@@ -120,21 +125,15 @@
 </script>
 
 <svelte:head>
-	<title>Model — Airami</title>
+	<title>Model — Airami Dev</title>
 </svelte:head>
 
 <div class="flex flex-col gap-5">
-	<div class="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-		<div>
-			<h1 class="page-title">Model</h1>
-			<p class="mt-1 max-w-[68ch] text-xs leading-relaxed text-[var(--muted)]">
-				Random Forest classifier (AMAN / BERESIKO / BAHAYA) and 5-minute trend forecaster powered by the Python ML sidecar.
-			</p>
-		</div>
-
-		{#if realtime.status?.control_locked}
-			<PasswordField />
-		{/if}
+	<div>
+		<h1 class="page-title">Model</h1>
+		<p class="mt-1 max-w-[68ch] text-xs leading-relaxed text-[var(--muted)]">
+			Random Forest classifier (AMAN / BERESIKO / BAHAYA) and 5-minute trend forecaster powered by the Python ML sidecar.
+		</p>
 	</div>
 
 	{#if notice}
@@ -279,15 +278,7 @@
 					<button type="button" disabled={busy !== null || !info?.ml_online} onclick={writeEdge} class="btn">
 						{busy === 'export' ? 'Writing…' : 'Write edge_model.py'}
 					</button>
-					<a
-						href={edgeModelDownloadUrl()}
-						download
-						rel="external"
-						onclick={(e) => handleDownloadClick(e, edgeModelDownloadUrl())}
-						class="btn"
-					>
-						Download edge_model.py
-					</a>
+					<button type="button" onclick={downloadEdge} class="btn">Download edge_model.py</button>
 				</div>
 			</div>
 

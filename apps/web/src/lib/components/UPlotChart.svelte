@@ -22,7 +22,8 @@
 		digits = 0,
 		yRange = null,
 		conditions = null,
-		forecastPoint = null
+		forecastPoint = null,
+		step = null
 	}: {
 		title?: string;
 		timestamps: number[];
@@ -35,6 +36,8 @@
 		conditions?: Array<Label | null> | null;
 		/** Continues the first series as a dashed line */
 		forecastPoint?: { ts: number; value: number } | null;
+		/** Seconds between points when they form an even grid; nulls then mean "no data" and break the line */
+		step?: number | null;
 	} = $props();
 
 	let container: HTMLDivElement | undefined = $state();
@@ -83,7 +86,7 @@
 		for (let i = 1; i <= conditions.length; i++) {
 			const last = timestamps[i - 1];
 			const next = timestamps[i] ?? Infinity;
-			const continuous = next - last <= MAX_GAP_S;
+			const continuous = next - last <= Math.max(MAX_GAP_S, (step ?? 0) * 1.5);
 			if (continuous && conditions[i] === conditions[start]) continue;
 			const label = conditions[start];
 			if (label) {
@@ -107,7 +110,7 @@
 			label: s.label,
 			stroke: colors[i],
 			width: s.width ?? 1.75,
-			spanGaps: true,
+			spanGaps: step === null,
 			points: { show: false },
 			// Without a hovered point the legend shows the latest reading
 			value: (_u, v, _i, hovered) => formatValue(hovered === null ? s.values[last] : v)
