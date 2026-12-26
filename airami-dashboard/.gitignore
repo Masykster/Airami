@@ -9,6 +9,3 @@ __pycache__/
 # Local telemetry database (the exported dataset.csv and trained model are kept)
 data/*.db
 data/*.db-*
-
-# Synthetic development data (regenerate with: uv run python -m airami.synthetic)
-data/synthetic_dataset.csv
