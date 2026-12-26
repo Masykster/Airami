@@ -68,11 +68,25 @@ class TelegramSettings:
 
 
 @dataclass(frozen=True)
+class VoiceSettings:
+    api_key: str
+    model: str = "gemini-2.5-flash"
+    tts_model: str = "gemini-3.8-flash-tts"
+    voice_name: str = "Kore"
+    api_base: str = "https://generativelanguage.googleapis.com/v1beta"
+    gateway_host: str = "0.0.0.0"
+    gateway_port: int = 8765
+    gateway_token: str = ""
+    max_audio_seconds: int = 15
+
+
+@dataclass(frozen=True)
 class Settings:
     mqtt: MqttSettings | None = None
     llm: LlmSettings | None = None
     control_password: str | None = None
     telegram: TelegramSettings | None = None
+    voice: VoiceSettings | None = None
 
 
 def parse_settings(secrets: dict) -> Settings:
@@ -80,6 +94,9 @@ def parse_settings(secrets: dict) -> Settings:
     llm = secrets.get("llm") or {}
     dashboard = secrets.get("dashboard") or {}
     telegram = secrets.get("telegram") or {}
+    voice = secrets.get("voice") or {}
+    voice_api_key = voice.get("api_key") or llm.get("api_key", "")
+    voice_enabled = bool(voice) and bool(voice.get("enabled", True)) and bool(voice_api_key)
     return Settings(
         mqtt=MqttSettings(
             host=mqtt["host"],
@@ -105,5 +122,18 @@ def parse_settings(secrets: dict) -> Settings:
             control_chat_ids=frozenset(int(chat_id) for chat_id in telegram.get("control_chat_ids", [])),
         )
         if telegram.get("token")
+        else None,
+        voice=VoiceSettings(
+            api_key=voice_api_key,
+            model=voice.get("model", "gemini-2.5-flash"),
+            tts_model=voice.get("tts_model", "gemini-3.8-flash-tts"),
+            voice_name=voice.get("voice_name", "Kore"),
+            api_base=voice.get("api_base", "https://generativelanguage.googleapis.com/v1beta").rstrip("/"),
+            gateway_host=voice.get("gateway_host", "0.0.0.0"),
+            gateway_port=int(voice.get("gateway_port", 8765)),
+            gateway_token=voice.get("gateway_token", ""),
+            max_audio_seconds=int(voice.get("max_audio_seconds", 15)),
+        )
+        if voice_enabled
         else None,
     )

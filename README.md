@@ -24,7 +24,8 @@ Firmware **ESP32 DevKit C V4 (C++17 / PlatformIO)** untuk perangkat fisik yang m
 - **Fan Mitigasi:** Fan 5V/12V via MOSFET pada GPIO23 (sesuai `diagram.json` terbaru; dapat di-override ke GPIO27 via `airami_config.h`) menyala saat `BAHAYA`.
 - **Mode AUTO & MANUAL:** Logika berprioritas otomatis di sisi *edge* dengan *auto-timeout* 5 menit pada mode manual demi keamanan penghuni.
 - **Dasbor Streamlit ([`airami-dashboard`](airami-dashboard/)):** Data *real-time*, prediksi model, prakiraan 5 menit, perekaman dataset berlabel, training dan evaluasi model, asisten LLM, server MCP, serta mode simulasi.
-- **Bot Telegram Dua Arah (di dasbor):** Peringatan BAHAYA, *all clear*, dan peringatan dini dari prakiraan; `/status` untuk semua orang; perintah kendali (`/auto`, `/manual`, `/vent_open`, `/vent_close`, `/led_on`, `/led_off`) hanya untuk chat yang diizinkan.
+- **Bot Telegram Dua Arah (di dasbor):** Peringatan BAHAYA, *all clear*, peringatan dini dari prakiraan, `/status` untuk semua orang, perintah kendali (`/auto`, `/manual`, `/vent_open`, `/vent_close`, `/led_on`, `/led_off`), serta **tanya-jawab suara (Voice-to-Talk Gen AI)** *read-only* bagi chat yang diizinkan.
+- **Panel 6 Tombol Kontrol (Tutup Casing v16) & Voice-to-Talk Gen AI:** Matriks 3×2 tanpa resistor tambahan (`GPIO32/16/17` × `GPIO14/13`) untuk **B1 Voice Push-to-Talk** (INMP441 + MAX98357A ke *LAN Voice Gateway* berbasis Google Gemini), **B2 Mute Alarm Buzzer**, **B3 Toggle AUTO/MANUAL**, **B4 Ganti Halaman OLED (3 halaman)**, **B5 Siklus Ventilasi Servo (180°/90°/0°)**, dan **B6 Toggle Fan**.
 
 ## Model WRS v3
 
@@ -61,6 +62,19 @@ WRS = 0.55*SG + 0.20*SD + 0.10*ST + 0.05*SH + 0.10*SV
 | Servo (ventilasi proporsional) | V+ / GND / PWM | 5V eksternal / GND bersama / D18 | 18 | PWM 50 Hz: 0° tertutup, 180° terbuka |
 | Buzzer pasif | 1 (GND) / 2 (sinyal) | GND / D19 | 19 | Digerakkan PWM 1500 Hz |
 | **Fan 5V/12V via MOSFET** | Gate / Source / Drain | D23 / GND / Fan− | 23 | MOSFET logic-level, catu terpisah, dioda flyback, GND bersama (override `#define PIN_FAN 27` di `airami_config.h` bila papan fisik masih memakai D27) |
+| **INMP441** *(opsional, mic I2S)* | VDD / GND / L-R / SCK / WS / SD | 3V3 / GND / GND / D27 / D25 / D33 | 27, 25, 33 | `I2S_NUM_0` half-duplex (berbagi `SCK/WS` dengan MAX98357A); ikat `L/R` ke GND |
+| **MAX98357A** *(opsional, amp I2S)* | VIN / GND / BCLK / LRC / DIN | 5V eksternal / GND / D27 / D25 / D26 | 27, 25, 26 | `I2S_NUM_1` half-duplex (speaker 4–8 Ω 3W); pakai catu 5V eksternal + GND bersama |
+| **6 Tombol Kontrol v16** *(matriks 3×2)* | Baris 0/1/2 × Kolom 0/1 | D32, D16, D17 × D14, D13 | 32, 16, 17, 14, 13 | Tanpa resistor tambahan (`INPUT_PULLUP` di kolom D14/D13, baris nonaktif high-Z) |
+
+### Peta 6 Tombol Kontrol (Tutup Casing v16)
+
+Sesuai kisi 3 baris × 2 kolom di sisi kanan tutup casing (`airami-dashboard/static/model/v16_print_reference.png`):
+
+| Baris (Pin) | Kolom Kiri — `GPIO14` | Kolom Kanan — `GPIO13` |
+|---|---|---|
+| **Baris 1 (`GPIO32`)** | **B1 · Voice PTT** *(tahan untuk bicara ke Gemini AI, lepas untuk dengar jawaban)* | **B2 · Mute Alarm** *(senyapkan buzzer `BAHAYA`; otomatis aktif lagi saat bahaya baru)* |
+| **Baris 2 (`GPIO16`)** | **B3 · Mode AUTO/MANUAL** *(kembali ke kontrol AI edge atau manual 5 menit)* | **B4 · Halaman OLED** *(putar tampilan: 1. Ringkasan → 2. Skor WRS → 3. Kontrol & IP)* |
+| **Baris 3 (`GPIO17`)** | **B5 · Ventilasi Servo** *(mode MANUAL: `180°` Buka → `90°` Setengah → `0°` Tutup)* | **B6 · Toggle Fan** *(mode MANUAL: nyalakan / matikan kipas mitigasi)* |
 
 > [!WARNING]
 > Pin GPIO ESP32 hanya tahan 3,3V. Keluaran AOUT MQ-2 dapat mencapai 5V, jadi hubungkan lewat pembagi tegangan (AOUT → 10k → D35 → 20k → GND). Servo dan fan jangan diberi daya dari pin 5V ESP32: gunakan catu terpisah, satukan GND, pasang kapasitor 470 µF di jalur daya servo, dan dioda flyback pada fan agar board tidak *reset*.

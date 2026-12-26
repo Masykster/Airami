@@ -4,6 +4,7 @@
 #include <string>
 
 #include "classifier.h"
+#include "keypad.h"
 #include "telemetry.h"
 #include "wrs.h"
 
@@ -202,6 +203,52 @@ void test_telemetry_json() {
   CHECK(json2.back() == '}');
 }
 
+void test_keypad_debounce_and_helpers() {
+  using airami::Button;
+  using airami::button_mask;
+  airami::KeypadTracker tracker(40);
+
+  // Brief contact bounce (< 40 ms) must not trigger a press.
+  CHECK(tracker.update(button_mask(Button::VOICE_PTT), 100) == 0);
+  CHECK(tracker.update(button_mask(Button::VOICE_PTT), 130) == 0);
+  CHECK(tracker.update(0, 135) == 0);
+  CHECK(!tracker.is_held(Button::VOICE_PTT));
+
+  // Stable press (>= 40 ms) fires rising edge exactly once and remains held.
+  CHECK(tracker.update(button_mask(Button::MUTE_ALARM), 200) == 0);
+  CHECK(tracker.update(button_mask(Button::MUTE_ALARM), 240) == button_mask(Button::MUTE_ALARM));
+  CHECK(tracker.is_held(Button::MUTE_ALARM));
+  CHECK(tracker.update(button_mask(Button::MUTE_ALARM), 280) == 0);
+
+  // Independent simultaneous second button triggers without re-triggering first.
+  const uint8_t both = static_cast<uint8_t>(button_mask(Button::MUTE_ALARM) | button_mask(Button::FAN_TOGGLE));
+  CHECK(tracker.update(both, 300) == 0);
+  CHECK(tracker.update(both, 340) == button_mask(Button::FAN_TOGGLE));
+  CHECK(tracker.is_held(Button::MUTE_ALARM) && tracker.is_held(Button::FAN_TOGGLE));
+
+  // Release after debounce clears held state.
+  CHECK(tracker.update(0, 400) == 0);
+  CHECK(tracker.update(0, 440) == 0);
+  CHECK(tracker.held_mask() == 0);
+
+  // Vent cycle: 180 -> 90 -> 0 -> 180.
+  const auto s1 = airami::next_manual_vent(180);
+  CHECK(s1.angle == 90);
+  const auto s2 = airami::next_manual_vent(s1.angle);
+  CHECK(s2.angle == 0);
+  const auto s3 = airami::next_manual_vent(s2.angle);
+  CHECK(s3.angle == 180);
+
+  // OLED page cycle: MAIN -> SCORES -> CONTROLS -> MAIN.
+  auto page = airami::OledPage::MAIN;
+  page = airami::next_oled_page(page);
+  CHECK(page == airami::OledPage::SCORES);
+  page = airami::next_oled_page(page);
+  CHECK(page == airami::OledPage::CONTROLS);
+  page = airami::next_oled_page(page);
+  CHECK(page == airami::OledPage::MAIN);
+}
+
 }  // namespace
 
 int main() {
@@ -211,6 +258,7 @@ int main() {
   test_debouncer();
   test_tiny_forest();
   test_telemetry_json();
+  test_keypad_debounce_and_helpers();
   if (g_failures == 0) {
     std::printf("ALL airami_core TESTS PASSED\n");
     return 0;

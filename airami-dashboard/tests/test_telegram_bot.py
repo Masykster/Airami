@@ -146,3 +146,137 @@ def test_polling_skips_the_backlog_and_answers_new_messages(bot):
     assert methods == ["setMyCommands", "getUpdates", "getUpdates", "sendMessage"]
     assert bot.session.calls[2][1]["offset"] == 42
     assert bot.sent_commands == ["ON"] and bot._offset == 43
+
+
+def test_authorized_chat_voice_note_replies_with_text_and_voice(tmp_path):
+    from array import array
+    import math
+
+    from airami.voice import VoiceResult
+
+    class VoiceSession:
+        def __init__(self):
+            self.posts = []
+            self.gets = []
+
+        def post(self, url, json=None, data=None, files=None, timeout=10):
+            method = url.rsplit("/", 1)[1]
+            self.posts.append((method, json, data, files))
+            if method == "getFile":
+                return FakeResponse(body={"ok": True, "result": {"file_path": "voice/file_1.oga"}})
+            return FakeResponse()
+
+        def get(self, url, timeout=20):
+            self.gets.append(url)
+            resp = FakeResponse(status=200)
+            resp.content = b"OggS-fake-voice-input"
+            return resp
+
+    class StubVoice:
+        def __init__(self, result):
+            self.result = result
+            self.calls = []
+
+        def answer_audio(self, audio_bytes, mime_type, context):
+            self.calls.append((audio_bytes, mime_type, context))
+            return self.result
+
+    pcm = array("h", (int(8000 * math.sin(2 * math.pi * 440 * i / 24000)) for i in range(4800))).tobytes()
+    link = Link(Store(tmp_path / "db.sqlite"), Predictor(tmp_path), None)
+    session = VoiceSession()
+    stub = StubVoice(VoiceResult(answer_text="Kondisi AMAN, suhu 30 derajat.", pcm=pcm, sample_rate=24000))
+    bot = TelegramBot(
+        TelegramSettings(TOKEN, frozenset({ADMIN})),
+        link,
+        Forecaster(tmp_path),
+        session=session,
+        clock=Clock(),
+        voice_service=stub,
+        metrics_loader=lambda: None,
+    )
+
+    bot.handle_voice(ADMIN, {"file_id": "abc", "duration": 3, "file_size": 4096, "mime_type": "audio/ogg"}, Clock.now)
+    methods = [m for m, *_ in session.posts]
+    assert methods == ["sendChatAction", "getFile", "sendMessage", "sendVoice"]
+    assert session.posts[2][1]["text"] == "Kondisi AMAN, suhu 30 derajat."
+    assert "voice" in session.posts[3][3]
+    assert len(stub.calls) == 1 and stub.calls[0][0] == b"OggS-fake-voice-input"
+
+
+def test_unauthorized_chat_voice_note_is_refused(tmp_path):
+    called = []
+
+    class StubVoice:
+        def answer_audio(self, *args):
+            called.append(args)
+
+    link = Link(Store(tmp_path / "db.sqlite"), Predictor(tmp_path), None)
+    session = FakeSession()
+    bot = TelegramBot(
+        TelegramSettings(TOKEN, frozenset({ADMIN})),
+        link,
+        Forecaster(tmp_path),
+        session=session,
+        clock=Clock(),
+        voice_service=StubVoice(),
+    )
+    bot.handle_voice(STRANGER, {"file_id": "abc", "duration": 2}, Clock.now)
+    assert called == []
+    assert len(session.calls) == 1
+    assert "🔒" in session.calls[0][1]["text"] and str(STRANGER) in session.calls[0][1]["text"]
+
+
+def test_voice_note_tts_failure_still_delivers_text_reply(tmp_path):
+    from airami.voice import VoiceResult
+
+    class VoiceSession:
+        def __init__(self):
+            self.posts = []
+
+        def post(self, url, json=None, data=None, files=None, timeout=10):
+            method = url.rsplit("/", 1)[1]
+            self.posts.append((method, json, data, files))
+            if method == "getFile":
+                return FakeResponse(body={"ok": True, "result": {"file_path": "voice/file_2.oga"}})
+            return FakeResponse()
+
+        def get(self, url, timeout=20):
+            resp = FakeResponse(status=200)
+            resp.content = b"OggS-fake"
+            return resp
+
+    class StubVoice:
+        def answer_audio(self, *_):
+            return VoiceResult(answer_text="Udara aman.", pcm=b"", tts_error="HTTP 429")
+
+    link = Link(Store(tmp_path / "db.sqlite"), Predictor(tmp_path), None)
+    session = VoiceSession()
+    bot = TelegramBot(
+        TelegramSettings(TOKEN, frozenset({ADMIN})),
+        link,
+        Forecaster(tmp_path),
+        session=session,
+        clock=Clock(),
+        voice_service=StubVoice(),
+        metrics_loader=lambda: None,
+    )
+    bot.handle_voice(ADMIN, {"file_id": "abc", "duration": 2}, Clock.now)
+    methods = [m for m, *_ in session.posts]
+    assert methods == ["sendChatAction", "getFile", "sendMessage"]
+    assert "Udara aman." in session.posts[2][1]["text"]
+    assert "Voice playback unavailable" in session.posts[2][1]["text"]
+
+
+def test_file_download_error_never_leaks_token(tmp_path):
+    class FailingGetSession(FakeSession):
+        def post(self, url, json, timeout):
+            return FakeResponse(body={"ok": True, "result": {"file_path": "voice/x.oga"}})
+
+        def get(self, url, timeout=20):
+            raise requests.ConnectionError(f"GET {url} failed")
+
+    link = Link(Store(tmp_path / "db.sqlite"), Predictor(tmp_path), None)
+    bot = TelegramBot(TelegramSettings(TOKEN, frozenset({ADMIN})), link, Forecaster(tmp_path), session=FailingGetSession())
+    with pytest.raises(TelegramError) as exc:
+        bot._download_file("file-id")
+    assert TOKEN not in str(exc.value)

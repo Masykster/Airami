@@ -11,7 +11,14 @@ def isolated_runtime(tmp_path, monkeypatch):
     ui.link.clear()
     ui.settings.clear()
     ui.forecaster.clear()
+    ui.voice_service.clear()
+    ui.voice_gateway.clear()
     yield
+    gw = ui.voice_gateway()
+    if gw is not None:
+        gw.stop()
+    ui.voice_gateway.clear()
+    ui.voice_service.clear()
     ui.link.clear()
 
 

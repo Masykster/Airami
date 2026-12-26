@@ -17,6 +17,8 @@ from airami.model import Predictor
 from airami.store import Store
 from airami.telegram_bot import TelegramBot
 from airami.viewer3d import render_viewer_html
+from airami.voice import VoiceService
+from airami.voice_gateway import VoiceGateway
 
 # The colours of the device's own LEDs: the only place status colour appears. Keep them in
 # step with greenColor, yellowColor and redColor in .streamlit/config.toml.
@@ -59,10 +61,28 @@ def forecaster() -> Forecaster:
 
 
 @st.cache_resource
+def voice_service() -> VoiceService | None:
+    if settings().voice is None:
+        return None
+    return VoiceService(settings().voice)
+
+
+@st.cache_resource
+def voice_gateway() -> VoiceGateway | None:
+    cfg = settings().voice
+    service = voice_service()
+    if cfg is None or service is None:
+        return None
+    gw = VoiceGateway(cfg, link(), forecaster(), service)
+    gw.start()
+    return gw
+
+
+@st.cache_resource
 def telegram_bot() -> TelegramBot | None:
     if settings().telegram is None:
         return None
-    bot = TelegramBot(settings().telegram, link(), forecaster())
+    bot = TelegramBot(settings().telegram, link(), forecaster(), voice_service=voice_service())
     bot.start()
     return bot
 

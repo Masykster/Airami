@@ -3,14 +3,19 @@
 
 #include <Arduino.h>
 #include <DHT.h>
+#include <WiFi.h>
+#include <WiFiClient.h>
 #include <Wire.h>
+#include <driver/i2s.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 #include "load_config.h"
 
+#include "keypad_hw.h"
 #include "oled.h"
 #include "params.h"
 #include "pins.h"
@@ -31,6 +36,7 @@ constexpr uint8_t kBuzzerResBits = 10;
 
 DHT g_dht(PIN_DHT, kDhtSensorType);
 airami::OledDisplay g_oled;
+airami::KeypadHardware g_keypad;
 
 uint32_t us_to_duty(uint32_t us) {
   return static_cast<uint32_t>((static_cast<uint64_t>(us) * 65535ULL) / 20000ULL);
@@ -395,6 +401,196 @@ void case_heap() {
                 ESP.getFreeHeap(), ESP.getMinFreeHeap(), ESP.getFlashChipSize());
 }
 
+void case_buttons() {
+  g_keypad.begin();
+  Serial.printf("buttons: 3x2 keypad Rows=[%d,%d,%d] Cols=[%d,%d] — press B1..B6 for 12 s\n",
+                PIN_BTN_ROW0, PIN_BTN_ROW1, PIN_BTN_ROW2, PIN_BTN_COL0, PIN_BTN_COL1);
+  Serial.println("  Row0: B1:VOICE  B2:MUTE | Row1: B3:MODE  B4:PAGE | Row2: B5:VENT  B6:FAN");
+  uint8_t seen_mask = 0;
+  const char* last_name = "Press B1..B6";
+  const uint32_t end_ms = millis() + 12000;
+  char line2[24];
+  while (static_cast<int32_t>(end_ms - millis()) > 0) {
+    const uint8_t pressed = g_keypad.poll(millis());
+    if (pressed != 0) {
+      seen_mask |= pressed;
+      for (uint8_t i = 0; i < airami::kButtonCount; ++i) {
+        if ((pressed & (1U << i)) != 0) {
+          last_name = airami::button_name(static_cast<airami::Button>(i));
+          Serial.printf("  PRESSED %s\n", last_name);
+        }
+      }
+    }
+    int seen_count = 0;
+    for (uint8_t i = 0; i < airami::kButtonCount; ++i) {
+      if ((seen_mask & (1U << i)) != 0) ++seen_count;
+    }
+    std::snprintf(line2, sizeof(line2), "Tested: %d/6", seen_count);
+    show4("6-BTN KEYPAD", last_name, line2);
+    delay(15);
+  }
+  Serial.printf("buttons: done (seen bitmask=0x%02X)\n", seen_mask);
+}
+
+void case_mic() {
+  // Keep MAX98357A silent while sharing BCLK/WS clocks with INMP441.
+  pinMode(PIN_I2S_SPK_DIN, OUTPUT);
+  digitalWrite(PIN_I2S_SPK_DIN, LOW);
+
+  i2s_config_t cfg{};
+  cfg.mode = static_cast<i2s_mode_t>(I2S_MODE_MASTER | I2S_MODE_RX);
+  cfg.sample_rate = 16000;
+  cfg.bits_per_sample = I2S_BITS_PER_SAMPLE_32BIT;
+  cfg.channel_format = I2S_CHANNEL_FMT_ONLY_LEFT;
+  cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
+  cfg.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
+  cfg.dma_buf_count = 4;
+  cfg.dma_buf_len = 256;
+
+  i2s_pin_config_t pins{};
+  pins.bck_io_num = PIN_I2S_MIC_SCK;
+  pins.ws_io_num = PIN_I2S_MIC_WS;
+  pins.data_out_num = I2S_PIN_NO_CHANGE;
+  pins.data_in_num = PIN_I2S_MIC_SD;
+
+  if (i2s_driver_install(I2S_NUM_0, &cfg, 0, nullptr) != ESP_OK ||
+      i2s_set_pin(I2S_NUM_0, &pins) != ESP_OK) {
+    Serial.println("mic: I2S init FAILED");
+    i2s_driver_uninstall(I2S_NUM_0);
+    return;
+  }
+  Serial.printf("mic: INMP441 SCK=%d WS=%d SD=%d (speak for 4 s)\n",
+                PIN_I2S_MIC_SCK, PIN_I2S_MIC_WS, PIN_I2S_MIC_SD);
+  int32_t raw[256];
+  size_t bytes_read = 0;
+  for (int i = 0; i < 2; ++i) {
+    i2s_read(I2S_NUM_0, raw, sizeof(raw), &bytes_read, pdMS_TO_TICKS(100));
+  }
+
+  const uint32_t end_ms = millis() + 4000;
+  char line2[24];
+  while (static_cast<int32_t>(end_ms - millis()) > 0) {
+    int32_t peak = 0;
+    double sum_sq = 0.0;
+    int total = 0;
+    for (int f = 0; f < 16; ++f) {
+      if (i2s_read(I2S_NUM_0, raw, sizeof(raw), &bytes_read, pdMS_TO_TICKS(100)) != ESP_OK) continue;
+      const size_t n = bytes_read / sizeof(int32_t);
+      for (size_t i = 0; i < n; ++i) {
+        int32_t s = raw[i] >> 14;
+        if (s > 32767) s = 32767;
+        if (s < -32768) s = -32768;
+        const int32_t a = s < 0 ? -s : s;
+        if (a > peak) peak = a;
+        sum_sq += static_cast<double>(s) * static_cast<double>(s);
+        ++total;
+      }
+    }
+    const int rms = total > 0 ? static_cast<int>(std::sqrt(sum_sq / total)) : 0;
+    Serial.printf("  rms=%5d  peak=%5ld\n", rms, static_cast<long>(peak));
+    std::snprintf(line2, sizeof(line2), "RMS:%d PK:%ld", rms, static_cast<long>(peak));
+    show4("INMP441 MIC", line2, "Speak now...");
+  }
+  i2s_driver_uninstall(I2S_NUM_0);
+  Serial.println("mic: done (if rms=0 always, check VDD=3V3, L/R=GND, SCK/WS/SD)");
+}
+
+void case_spk() {
+  i2s_config_t cfg{};
+  cfg.mode = static_cast<i2s_mode_t>(I2S_MODE_MASTER | I2S_MODE_TX);
+  cfg.sample_rate = 16000;
+  cfg.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
+  cfg.channel_format = I2S_CHANNEL_FMT_ONLY_LEFT;
+  cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
+  cfg.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
+  cfg.dma_buf_count = 4;
+  cfg.dma_buf_len = 256;
+  cfg.tx_desc_auto_clear = true;
+
+  i2s_pin_config_t pins{};
+  pins.bck_io_num = PIN_I2S_SPK_BCLK;
+  pins.ws_io_num = PIN_I2S_SPK_LRC;
+  pins.data_out_num = PIN_I2S_SPK_DIN;
+  pins.data_in_num = I2S_PIN_NO_CHANGE;
+
+  if (i2s_driver_install(I2S_NUM_1, &cfg, 0, nullptr) != ESP_OK ||
+      i2s_set_pin(I2S_NUM_1, &pins) != ESP_OK) {
+    Serial.println("spk: I2S init FAILED");
+    i2s_driver_uninstall(I2S_NUM_1);
+    return;
+  }
+
+  Serial.printf("spk: MAX98357A BCLK=%d LRC=%d DIN=%d (playing 440/660/880 Hz chime)\n",
+                PIN_I2S_SPK_BCLK, PIN_I2S_SPK_LRC, PIN_I2S_SPK_DIN);
+  show4("MAX98357A SPK", "440/660/880 Hz", "Listen now...");
+  const float freqs[3] = {440.0f, 660.0f, 880.0f};
+  int16_t buf[256];
+  size_t written = 0;
+  for (int t = 0; t < 3; ++t) {
+    float phase = 0.0f;
+    const float step = 2.0f * 3.14159265f * freqs[t] / 16000.0f;
+    // ~0.4 s per tone = 25 frames of 256 samples @ 16 kHz
+    for (int f = 0; f < 25; ++f) {
+      for (int i = 0; i < 256; ++i) {
+        buf[i] = static_cast<int16_t>(std::sin(phase) * 9000.0f);
+        phase += step;
+        if (phase >= 6.2831853f) phase -= 6.2831853f;
+      }
+      i2s_write(I2S_NUM_1, buf, sizeof(buf), &written, pdMS_TO_TICKS(500));
+    }
+  }
+  i2s_zero_dma_buffer(I2S_NUM_1);
+  delay(40);
+  i2s_driver_uninstall(I2S_NUM_1);
+  pinMode(PIN_I2S_SPK_DIN, OUTPUT);
+  digitalWrite(PIN_I2S_SPK_DIN, LOW);
+  Serial.println("spk: done");
+}
+
+void case_voice_ping() {
+  if (std::strlen(VOICE_HOST) == 0) {
+    Serial.println("voice: VOICE_HOST is empty in airami_config.h");
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.printf("voice: connecting WiFi '%s'...", WIFI_SSID);
+    show4("VOICE PING", "Connecting WiFi");
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    const uint32_t t0 = millis();
+    while (WiFi.status() != WL_CONNECTED && (millis() - t0) < 12000) {
+      delay(300);
+      Serial.print('.');
+    }
+    Serial.println();
+    if (WiFi.status() != WL_CONNECTED) {
+      Serial.println("voice: WiFi connect timeout");
+      return;
+    }
+    Serial.printf("voice: WiFi IP=%s\n", WiFi.localIP().toString().c_str());
+  }
+
+  Serial.printf("voice: GET http://%s:%d/health\n", VOICE_HOST, VOICE_PORT);
+  show4("VOICE PING", VOICE_HOST, "GET /health");
+  WiFiClient client;
+  client.setTimeout(3000);
+  if (!client.connect(VOICE_HOST, VOICE_PORT)) {
+    Serial.println("voice: TCP connect FAILED (check firewall / dashboard running / IP)");
+    return;
+  }
+  client.printf("GET /health HTTP/1.1\r\nHost: %s:%d\r\nConnection: close\r\n\r\n",
+                VOICE_HOST, VOICE_PORT);
+  const uint32_t t0 = millis();
+  while ((client.connected() || client.available()) && (millis() - t0) < 5000) {
+    while (client.available()) {
+      Serial.write(client.read());
+    }
+    delay(10);
+  }
+  Serial.println();
+  client.stop();
+}
+
 void print_help() {
   Serial.println(
       "\nAIRAMI v3 C++ Hardware Test CLI (115200 baud)\n"
@@ -413,6 +609,10 @@ void print_help() {
       "  servo-range            - Calibrated 600-2400 us span\n"
       "  servo-cal              - Sweep 500..2500 us from center\n"
       "  servo-pulse <us> [sec] - Hold exact pulse width (500..2500 us)\n"
+      "  buttons (or ptt)       - Test all 6 lid control buttons (3x2 matrix, 12 s)\n"
+      "  mic                    - INMP441 I2S live RMS/peak test (4 s)\n"
+      "  spk                    - MAX98357A I2S 440/660/880 Hz chime test\n"
+      "  voice                  - Connect WiFi and ping LAN Voice Gateway /health\n"
       "  heap                   - Print ESP32 free/min heap & flash size\n"
       "  all                    - Run lines, oled, dht, ldr, mq2, leds, buzzer, fan, servo\n"
       "  help                   - Show this menu\n");
@@ -460,6 +660,14 @@ void run_command(char* line) {
     case_servo_cal();
   } else if (std::strcmp(line, "servo-pulse") == 0) {
     case_servo_pulse(arg);
+  } else if (std::strcmp(line, "buttons") == 0 || std::strcmp(line, "ptt") == 0) {
+    case_buttons();
+  } else if (std::strcmp(line, "mic") == 0) {
+    case_mic();
+  } else if (std::strcmp(line, "spk") == 0) {
+    case_spk();
+  } else if (std::strcmp(line, "voice") == 0) {
+    case_voice_ping();
   } else if (std::strcmp(line, "heap") == 0) {
     case_heap();
   } else if (std::strcmp(line, "all") == 0) {

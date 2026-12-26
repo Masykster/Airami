@@ -13,19 +13,25 @@ from collections.abc import Callable
 
 import requests
 
+from airami.assistant import build_context
 from airami.config import LABELS, OFFLINE_AFTER_S, TelegramSettings
 from airami.forecast import Forecaster
 from airami.link import Link
+from airami.model import load_metrics
+from airami.voice import VoiceError, VoiceService, pcm_to_ogg_opus
 
 log = logging.getLogger(__name__)
 
 API_URL = "https://api.telegram.org/bot{token}/{method}"
+FILE_URL = "https://api.telegram.org/file/bot{token}/{file_path}"
 POLL_TIMEOUT_S = 25
 # Messages older than this when they arrive are ignored, so a backlog queued while the dashboard
 # was stopped can never move the vent later.
 STALE_MESSAGE_S = 60
 ALERT_COOLDOWN_S = 300
 EARLY_WARNING_REPEAT_S = 600
+MAX_TELEGRAM_VOICE_S = 30
+MAX_TELEGRAM_VOICE_BYTES = 1_000_000
 
 CONTROL_COMMANDS = {
     "/auto": ("MODE_AUTO", "Switched to AUTO: the model drives the actuators."),
@@ -57,12 +63,16 @@ class TelegramBot:
         forecaster: Forecaster,
         session: requests.Session | None = None,
         clock: Callable[[], float] = time.time,
+        voice_service: VoiceService | None = None,
+        metrics_loader: Callable[[], dict | None] = load_metrics,
     ):
         self.settings = settings
         self.link = link
         self.forecaster = forecaster
         self.session = session or requests.Session()
         self.clock = clock
+        self.voice = voice_service
+        self.metrics_loader = metrics_loader
         self.error: str | None = None
         self.polling = False
         self._offset = 0
@@ -93,8 +103,59 @@ class TelegramBot:
             raise TelegramError(f"{method} failed: {body.get('description', response.status_code)}")
         return body
 
+    def _call_multipart(self, method: str, data: dict, files: dict, http_timeout: float = 30) -> dict:
+        try:
+            response = self.session.post(
+                API_URL.format(token=self.settings.token, method=method),
+                data=data,
+                files=files,
+                timeout=http_timeout,
+            )
+        except requests.RequestException as err:
+            raise TelegramError(f"network error ({err.__class__.__name__})") from None
+        if response.status_code == 401:
+            raise TelegramError("the bot token was rejected (401)", fatal=True)
+        try:
+            body = response.json()
+        except ValueError:
+            raise TelegramError(f"{method} failed: HTTP {response.status_code}") from None
+        if not body.get("ok"):
+            raise TelegramError(f"{method} failed: {body.get('description', response.status_code)}")
+        return body
+
+    def _download_file(self, file_id: str) -> bytes:
+        meta = self._call("getFile", file_id=file_id)
+        file_path = (meta.get("result") or {}).get("file_path")
+        if not file_path:
+            raise TelegramError("getFile returned no file_path")
+        try:
+            response = self.session.get(
+                FILE_URL.format(token=self.settings.token, file_path=file_path), timeout=20
+            )
+        except requests.RequestException as err:
+            raise TelegramError(f"file download error ({err.__class__.__name__})") from None
+        if response.status_code == 401:
+            raise TelegramError("the bot token was rejected (401)", fatal=True)
+        if response.status_code >= 400:
+            raise TelegramError(f"file download failed: HTTP {response.status_code}")
+        return response.content
+
     def send(self, chat_id: int, text: str) -> None:
         self._call("sendMessage", chat_id=chat_id, text=text, parse_mode="HTML", disable_web_page_preview=True)
+
+    def send_voice(self, chat_id: int, audio_bytes: bytes, mime_type: str) -> None:
+        if mime_type == "audio/ogg":
+            self._call_multipart(
+                "sendVoice",
+                data={"chat_id": str(chat_id)},
+                files={"voice": ("airami-reply.ogg", audio_bytes, "audio/ogg")},
+            )
+        else:
+            self._call_multipart(
+                "sendAudio",
+                data={"chat_id": str(chat_id), "title": "Airami Assistant"},
+                files={"audio": ("airami-reply.wav", audio_bytes, "audio/wav")},
+            )
 
     def broadcast(self, text: str) -> None:
         for chat_id in self.settings.control_chat_ids:
@@ -148,10 +209,18 @@ class TelegramBot:
 
     def _handle_update(self, update: dict) -> None:
         message = update.get("message") or {}
-        chat_id, text = message.get("chat", {}).get("id"), message.get("text")
-        if chat_id is None or not text:
+        chat_id = message.get("chat", {}).get("id")
+        if chat_id is None:
             return
-        reply = self.handle_message(chat_id, text, message.get("date", 0))
+        sent_at = message.get("date", 0)
+        voice = message.get("voice")
+        if voice:
+            self.handle_voice(chat_id, voice, sent_at)
+            return
+        text = message.get("text")
+        if not text:
+            return
+        reply = self.handle_message(chat_id, text, sent_at)
         if reply:
             try:
                 self.send(chat_id, reply)
@@ -192,13 +261,87 @@ class TelegramBot:
             return f"✅ {done}{note}"
         return "Unknown command. Send /help for the list."
 
+    def handle_voice(self, chat_id: int, voice: dict, sent_at: float) -> None:
+        """Answer an incoming Telegram voice note with grounded text + spoken voice reply."""
+        if self.clock() - sent_at > STALE_MESSAGE_S:
+            return
+        if chat_id not in self.settings.control_chat_ids:
+            log.warning("Refused Telegram voice note from unauthorized chat %s", chat_id)
+            try:
+                self.send(
+                    chat_id,
+                    "🔒 Voice AI is limited to authorized chats.\n"
+                    f"Your chat ID is <code>{chat_id}</code>. You can still use /status.",
+                )
+            except TelegramError as err:
+                self.error = str(err)
+            return
+        if self.voice is None:
+            try:
+                self.send(chat_id, "Voice AI is off. Add a <code>[voice]</code> section to secrets.toml.")
+            except TelegramError as err:
+                self.error = str(err)
+            return
+
+        duration = int(voice.get("duration") or 0)
+        file_size = int(voice.get("file_size") or 0)
+        file_id = voice.get("file_id")
+        if not file_id:
+            return
+        if duration > MAX_TELEGRAM_VOICE_S or file_size > MAX_TELEGRAM_VOICE_BYTES:
+            try:
+                self.send(chat_id, f"⚠️ Voice note is too long (max {MAX_TELEGRAM_VOICE_S} seconds).")
+            except TelegramError as err:
+                self.error = str(err)
+            return
+
+        try:
+            self._call("sendChatAction", chat_id=chat_id, action="record_voice")
+        except TelegramError:
+            pass
+
+        try:
+            ogg_bytes = self._download_file(file_id)
+            now = self.clock()
+            latest = self.link.store.latest()
+            source = latest["source"] if latest else None
+            history = self.link.store.history(now - 1800, source=source)
+            forecast = self.forecaster.predict(history)
+            context = build_context(latest, history, self.metrics_loader(), forecast, now=now)
+            mime_type = voice.get("mime_type") or "audio/ogg"
+            result = self.voice.answer_audio(ogg_bytes, mime_type, context)
+        except VoiceError as err:
+            log.warning("Telegram voice AI failed for chat %s: %s", chat_id, err)
+            try:
+                self.send(chat_id, f"⚠️ Voice AI is unavailable right now ({html.escape(str(err))}).")
+            except TelegramError as send_err:
+                self.error = str(send_err)
+            return
+        except TelegramError as err:
+            self.error = str(err)
+            return
+
+        text_reply = html.escape(result.answer_text)
+        if result.tts_error:
+            text_reply += "\n\n<i>(Voice playback unavailable right now; text reply shown.)</i>"
+        try:
+            self.send(chat_id, text_reply)
+            if result.pcm:
+                audio_out, out_mime = pcm_to_ogg_opus(result.pcm, result.sample_rate)
+                if audio_out:
+                    self.send_voice(chat_id, audio_out, out_mime)
+        except TelegramError as err:
+            self.error = str(err)
+
     def help_text(self, chat_id: int) -> str:
         allowed = chat_id in self.settings.control_chat_ids
         lines = ["<b>Airami bot</b>", *(f"/{command}: {description}" for command, description in MENU)]
+        if self.voice is not None:
+            lines.append("🎙 Voice note: ask about air quality, forecast, or recommendations (authorized chats, read-only)")
         lines += [
             "",
             f"Your chat ID: <code>{chat_id}</code>",
-            "✅ This chat can control the device and receives alerts."
+            "✅ This chat can control the device, use voice Q&amp;A, and receives alerts."
             if allowed
             else "🔒 This chat can read status only.",
         ]

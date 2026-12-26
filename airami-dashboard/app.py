@@ -4,7 +4,7 @@ import streamlit as st
 
 from airami.config import ROOT
 from airami.simulator import SCENARIOS
-from airami.ui import inject_global_styles, link, settings, telegram_bot
+from airami.ui import inject_global_styles, link, settings, telegram_bot, voice_gateway
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -34,6 +34,7 @@ navigation = st.navigation(
 
 runtime = link()
 bot = telegram_bot()
+gateway = voice_gateway()
 
 
 def connection_lines() -> tuple[str, str]:
@@ -53,7 +54,17 @@ def connection_lines() -> tuple[str, str]:
         telegram = ":material/send: Telegram · online", f"Telegram: {len(bot.settings.control_chat_ids)} control chat(s)"
     else:
         telegram = ":gray[:material/send: Telegram · starting]", "Telegram: starting"
-    return f"{mqtt[0]}  \n{telegram[0]}", f"{mqtt[1]}  \n{telegram[1]}"
+
+    if gateway is None:
+        voice = ":gray[:material/mic_off: Voice · not configured]", "Voice: add a [voice] section to secrets.toml (see README)"
+    elif gateway.error:
+        voice = ":red[:material/error: Voice · error]", f"Voice gateway: {gateway.error}"
+    elif gateway.running and gateway.address:
+        voice = ":material/mic: Voice · online", f"Voice gateway: http://{gateway.address[0]}:{gateway.address[1]}/api/voice/ask"
+    else:
+        voice = ":gray[:material/mic_off: Voice · stopped]", "Voice gateway: stopped"
+
+    return f"{mqtt[0]}  \n{telegram[0]}  \n{voice[0]}", f"{mqtt[1]}  \n{telegram[1]}  \n{voice[1]}"
 
 
 if navigation == home_page:

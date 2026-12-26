@@ -37,3 +37,11 @@
 
 // Opsional: durasi pemanasan MQ-2 saat boot (detik). Default 120 s.
 // #define GAS_WARMUP_S 120
+
+// Opsional: Voice-to-Talk Gen AI via LAN Voice Gateway di airami-dashboard.
+// Set VOICE_ENABLED true dan arahkan VOICE_HOST ke IP lokal PC/laptop yang menjalankan dasbor.
+#define VOICE_ENABLED false
+#define VOICE_HOST "192.168.1.100"
+#define VOICE_PORT 8765
+#define VOICE_TOKEN ""
+#define VOICE_MAX_RECORD_MS 10000

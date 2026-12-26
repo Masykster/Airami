@@ -71,6 +71,9 @@ Every section of `secrets.toml` is optional:
   runs in simulation mode only.
 - **`[llm]`** turns on the assistant. Any OpenAI-compatible endpoint works: Google Gemini
   (free tier), OpenAI, or a local Ollama for offline use.
+- **`[voice]`** turns on read-only Voice-to-Talk Gen AI (Google Gemini native audio + Gemini TTS)
+  for both authorized Telegram voice notes and the LAN Voice Gateway used by the ESP32 Push-to-Talk
+  hardware.
 - **`[dashboard] control_password`** locks the device commands (vent, LEDs, mode).
 
 `secrets.toml` is gitignored. Never commit it or paste keys into the report.
@@ -154,7 +157,7 @@ device. Send `/help` to the bot to see a chat's ID.
 
 | Who | Can do |
 |---|---|
-| Chats in `control_chat_ids` | `/status`, `/auto`, `/manual`, `/vent_open`, `/vent_close`, `/led_on`, `/led_off`, and receive alerts |
+| Chats in `control_chat_ids` | `/status`, `/auto`, `/manual`, `/vent_open`, `/vent_close`, `/led_on`, `/led_off`, receive alerts, and send **voice notes** for read-only AI Q&A (when `[voice]` is configured) |
 | Everyone else | `/status` and `/help` only |
 
 Alerts go to the control chats on transitions, not every reading: entering **BAHAYA**,
@@ -166,6 +169,25 @@ Safety: messages older than 60 s are ignored, so a backlog queued while the dash
 can never move the vent later. Every control command is logged with its chat ID. The bot
 token is never written to logs or error messages. Stop the old Colab notebook first: two
 programs polling the same bot conflict, and the sidebar shows the error.
+
+## Voice-to-Talk Gen AI (ESP32 PTT & Telegram)
+
+When `[voice]` is configured in `.streamlit/secrets.toml`, Airami enables read-only voice Q&A
+grounded in the latest sensor readings, 30-minute history, 5-minute forecast, and model quality:
+
+- **Telegram Bot**: Authorized chats (`control_chat_ids`) can send voice notes asking about current
+  conditions or safety recommendations; the bot replies with both text and a spoken OGG/Opus voice
+  note (requires `ffmpeg` on PATH; falls back to WAV audio or text if unavailable).
+- **ESP32 Hardware (LAN Voice Gateway)**: The dashboard starts a lightweight HTTP gateway on
+  `http://<your-lan-ip>:8765` (`GET /health`, `POST /api/voice/ask`). On the v16 6-button lid
+  keypad, holding **B1 (Voice PTT)** streams 16 kHz PCM from the INMP441 mic and streams the
+  spoken Gemini TTS reply back to the MAX98357A speaker (while B2–B6 handle alarm mute, AUTO/MANUAL
+  mode, 3-page OLED cycling, manual vent angle, and fan toggle). You can also run the gateway
+  headless:
+
+  ```bash
+  uv run python -m airami.voice_gateway
+  ```
 
 ## MCP server
 
@@ -224,6 +246,8 @@ airami/store.py     SQLite telemetry history and dataset export
 airami/model.py     Cleaning, training, evaluation, and the live predictor
 airami/forecast.py  5-minute class and value forecast, session-grouped evaluation
 airami/assistant.py LLM context building and the chat request
+airami/voice.py     Shared Google Gemini native audio Q&A + Gemini TTS & audio helpers
+airami/voice_gateway.py LAN HTTP streaming gateway for ESP32 Push-to-Talk hardware
 airami/mcp_server.py Read-only MCP tools over the stored telemetry, model and dataset
 airami/ui.py        Shared Streamlit singletons and chart helpers
 ```
