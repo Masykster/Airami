@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 416 346" width="416" height="346">
+  <defs>
+    <clipPath id="fan-clip"><circle cx="81.0" cy="111.0" r="2.8"/><circle cx="91.5" cy="111.0" r="2.7"/><circle cx="86.2" cy="120.1" r="2.7"/><circle cx="75.8" cy="120.1" r="2.7"/><circle cx="70.5" cy="111.0" r="2.7"/><circle cx="75.8" cy="101.9" r="2.7"/><circle cx="86.2" cy="101.9" r="2.7"/><circle cx="101.5" cy="111.0" r="2.7"/><circle cx="98.8" cy="121.2" r="2.7"/><circle cx="91.2" cy="128.8" r="2.7"/><circle cx="81.0" cy="131.5" r="2.7"/><circle cx="70.8" cy="128.8" r="2.7"/><circle cx="63.2" cy="121.2" r="2.7"/><circle cx="60.5" cy="111.0" r="2.7"/><circle cx="63.2" cy="100.8" r="2.7"/><circle cx="70.7" cy="93.2" r="2.7"/><circle cx="81.0" cy="90.5" r="2.7"/><circle cx="91.2" cy="93.2" r="2.7"/><circle cx="98.8" cy="100.7" r="2.7"/><circle cx="111.5" cy="111.0" r="2.7"/><circle cx="109.7" cy="121.4" r="2.7"/><circle cx="104.4" cy="130.6" r="2.7"/><circle cx="96.2" cy="137.4" r="2.7"/><circle cx="86.3" cy="141.0" r="2.7"/><circle cx="75.7" cy="141.0" r="2.7"/><circle cx="65.8" cy="137.4" r="2.7"/><circle cx="57.6" cy="130.6" r="2.7"/><circle cx="52.3" cy="121.4" r="2.7"/><circle cx="50.5" cy="111.0" r="2.7"/><circle cx="52.3" cy="100.6" r="2.7"/><circle cx="57.6" cy="91.4" r="2.7"/><circle cx="65.7" cy="84.6" r="2.7"/><circle cx="75.7" cy="81.0" r="2.7"/><circle cx="86.3" cy="81.0" r="2.7"/><circle cx="96.2" cy="84.6" r="2.7"/><circle cx="104.4" cy="91.4" r="2.7"/><circle cx="109.7" cy="100.6" r="2.7"/><circle cx="121.5" cy="111.0" r="2.7"/><circle cx="120.1" cy="121.5" r="2.7"/><circle cx="116.1" cy="131.2" r="2.7"/><circle cx="109.6" cy="139.6" r="2.7"/><circle cx="101.2" cy="146.1" r="2.7"/><circle cx="91.5" cy="150.1" r="2.7"/><circle cx="81.0" cy="151.5" r="2.7"/><circle cx="70.5" cy="150.1" r="2.7"/><circle cx="60.8" cy="146.1" r="2.7"/><circle cx="52.4" cy="139.6" r="2.7"/><circle cx="45.9" cy="131.2" r="2.7"/><circle cx="41.9" cy="121.5" r="2.7"/><circle cx="40.5" cy="111.0" r="2.7"/><circle cx="41.9" cy="100.5" r="2.7"/><circle cx="45.9" cy="90.8" r="2.7"/><circle cx="52.4" cy="82.4" r="2.7"/><circle cx="60.7" cy="75.9" r="2.7"/><circle cx="70.5" cy="71.9" r="2.7"/><circle cx="81.0" cy="70.5" r="2.7"/><circle cx="91.5" cy="71.9" r="2.7"/><circle cx="101.2" cy="75.9" r="2.7"/><circle cx="109.6" cy="82.4" r="2.7"/><circle cx="116.1" cy="90.7" r="2.7"/><circle cx="120.1" cy="100.5" r="2.7"/></clipPath>
+    <clipPath id="vent-clip"><rect x="138" y="270" width="90" height="22" rx="4"/></clipPath>
+  </defs>
+  <g transform="translate(13,10)">
+    <!-- Dark grey body front face showing real front servo vent -->
+    <rect x="0" y="14" width="390" height="286" rx="28" fill="#242934" stroke="#384050" stroke-width="1.2"/>
+    <!-- White top lid -->
+    <rect x="0" y="0" width="390" height="262" rx="27" fill="#e8ebf0" stroke="#b6bfce" stroke-width="1.5"/>
+    <circle cx="18" cy="18" r="5" fill="#cbd2de" stroke="#9aa3b2" stroke-width="1"/>
+    <circle cx="372" cy="18" r="5" fill="#cbd2de" stroke="#9aa3b2" stroke-width="1"/>
+    <circle cx="18" cy="244" r="5" fill="#cbd2de" stroke="#9aa3b2" stroke-width="1"/>
+    <circle cx="372" cy="244" r="5" fill="#cbd2de" stroke="#9aa3b2" stroke-width="1"/>
+    <!-- Left perforated fan grille -->
+    <circle cx="81.0" cy="111.0" r="45" fill="none" stroke="#3b82f6" stroke-width="2"><animate attributeName="r" from="43" to="62" dur="1.4s" repeatCount="indefinite"/><animate attributeName="opacity" from="0.75" to="0" dur="1.4s" repeatCount="indefinite"/></circle><circle cx="81.0" cy="111.0" r="45" fill="none" stroke="#dc3c3d" stroke-width="1.6"><animate attributeName="r" from="43" to="62" dur="1.4s" begin="0.7s" repeatCount="indefinite"/><animate attributeName="opacity" from="0.65" to="0" dur="1.4s" begin="0.7s" repeatCount="indefinite"/></circle>
+    <g clip-path="url(#fan-clip)">
+      <circle cx="81.0" cy="111.0" r="46" fill="#1b2029"/>
+      <g transform="translate(81.0,111.0)">
+        <g>
+          <animateTransform attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="0.55s" repeatCount="indefinite"/>
+          <path d="M0 -38 C16 -36 18 -10 0 0 C-18 -10 -16 -36 0 -38 Z" fill="#3b82f6" fill-opacity="0.96"/>
+          <path d="M36 -12 C40 4 17 15 0 0 C5 -20 31 -25 36 -12 Z" fill="#3b82f6" fill-opacity="0.96"/>
+          <path d="M22 31 C8 40 -8 23 0 0 C19 4 33 21 22 31 Z" fill="#3b82f6" fill-opacity="0.96"/>
+          <path d="M-22 31 C-33 21 -19 4 0 0 C8 23 -8 40 -22 31 Z" fill="#3b82f6" fill-opacity="0.96"/>
+          <path d="M-36 -12 C-31 -25 -5 -20 0 0 C-17 15 -40 4 -36 -12 Z" fill="#3b82f6" fill-opacity="0.96"/>
+          <circle r="9" fill="#475569"/>
+        </g>
+      </g>
+    </g>
+    <!-- 3 real LEDs -->
+    <circle cx="170.1" cy="45" r="7.4" fill="#232730"/><circle cx="170.1" cy="45" r="5.5" fill="#0aac23" fill-opacity="0.24"/><circle cx="206.1" cy="45" r="7.4" fill="#232730"/><circle cx="206.1" cy="45" r="5.5" fill="#fbb315" fill-opacity="0.24"/><circle cx="242.1" cy="45" r="11" fill="#dc3c3d" opacity="0.4"><animate attributeName="r" values="9;16;9" dur="0.7s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.55;0.12;0.55" dur="0.7s" repeatCount="indefinite"/></circle><circle cx="242.1" cy="45" r="7.4" fill="#dc3c3d" stroke="#ffffff" stroke-opacity="0.75" stroke-width="1.3"/>
+    <!-- OLED SSD1306 window -->
+    <rect x="160" y="78" width="92" height="47" rx="4" fill="#0b101b" stroke="#94a3b8" stroke-width="1.4"/>
+    <circle cx="244" cy="86" r="2.4" fill="#dc3c3d">
+      <animate attributeName="opacity" values="1;0.2;1" dur="1.1s" repeatCount="indefinite"/>
+    </circle>
+    <text x="166" y="89" fill="#93c5fd" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="7.5">AIRAMI v3</text>
+    <text x="166" y="104" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5">BAHAYA!</text>
+    <text x="166" y="114" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="7.5">34.2C  SG:88</text>
+    <text x="166" y="122" fill="#93c5fd" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="7">FAN ON · V:0</text>
+    <!-- 6 tactile control buttons on the right -->
+    <circle cx="280.5" cy="79.5" r="19.5" fill="#cbd2de" stroke="#94a3b8" stroke-width="1.2"/><circle cx="280.5" cy="79.5" r="15.2" fill="#252a36" stroke="#3f4758" stroke-width="1.4"/><circle cx="280.5" cy="78.0" r="11.2" fill="#2f3646"/><circle cx="328.5" cy="79.5" r="19.5" fill="#cbd2de" stroke="#94a3b8" stroke-width="1.2"/><circle cx="328.5" cy="79.5" r="15.2" fill="#252a36" stroke="#3f4758" stroke-width="1.4"/><circle cx="328.5" cy="78.0" r="11.2" fill="#2f3646"/><circle cx="280.5" cy="127.5" r="19.5" fill="#cbd2de" stroke="#94a3b8" stroke-width="1.2"/><circle cx="280.5" cy="127.5" r="15.2" fill="#252a36" stroke="#3f4758" stroke-width="1.4"/><circle cx="280.5" cy="126.0" r="11.2" fill="#2f3646"/><circle cx="328.5" cy="127.5" r="19.5" fill="#cbd2de" stroke="#94a3b8" stroke-width="1.2"/><circle cx="328.5" cy="127.5" r="15.2" fill="#252a36" stroke="#3f4758" stroke-width="1.4"/><circle cx="328.5" cy="126.0" r="11.2" fill="#2f3646"/><circle cx="280.5" cy="175.5" r="19.5" fill="#cbd2de" stroke="#94a3b8" stroke-width="1.2"/><circle cx="280.5" cy="175.5" r="15.2" fill="#252a36" stroke="#3f4758" stroke-width="1.4"/><circle cx="280.5" cy="174.0" r="11.2" fill="#2f3646"/><circle cx="328.5" cy="175.5" r="19.5" fill="#cbd2de" stroke="#94a3b8" stroke-width="1.2"/><circle cx="328.5" cy="175.5" r="15.2" fill="#252a36" stroke="#3f4758" stroke-width="1.4"/><circle cx="328.5" cy="174.0" r="11.2" fill="#2f3646"/>
+    <!-- Sensor slots + LDR + pinhole + buzzer wave -->
+    <rect x="154" y="182" width="5" height="36" rx="2.5" fill="#262b36"/><rect x="165" y="182" width="5" height="36" rx="2.5" fill="#262b36"/><rect x="176" y="182" width="5" height="36" rx="2.5" fill="#262b36"/><rect x="187" y="182" width="5" height="36" rx="2.5" fill="#262b36"/><rect x="198" y="182" width="5" height="36" rx="2.5" fill="#262b36"/>
+    <circle cx="222" cy="204" r="6" fill="#262b36"/>
+    <circle cx="222" cy="204" r="10" fill="none" stroke="#dc3c3d" stroke-width="2"><animate attributeName="r" from="8" to="28" dur="1.3s" repeatCount="indefinite"/><animate attributeName="opacity" from="0.85" to="0" dur="1.3s" repeatCount="indefinite"/></circle><circle cx="222" cy="204" r="10" fill="none" stroke="#dc3c3d" stroke-width="1.5"><animate attributeName="r" from="8" to="28" dur="1.3s" begin="0.65s" repeatCount="indefinite"/><animate attributeName="opacity" from="0.7" to="0" dur="1.3s" begin="0.65s" repeatCount="indefinite"/></circle>
+    <circle cx="84" cy="224" r="3" fill="#262b36"/>
+    <!-- Cobalt blue front accent strip -->
+    <rect x="90" y="236" width="210" height="9" rx="2.5" fill="#2b63d9"/>
+    <!-- Embossed Airami ring mark -->
+    <path d="M339 224 A11 11 0 1 0 347 232" fill="none" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="344.5" cy="226.5" r="2.2" fill="#64748b"/>
+    <!-- Real front servo vent opening on dark body lip + sliding blue curved door -->
+    <rect x="138" y="270" width="90" height="22" rx="4" fill="#0f131b" stroke="#475569" stroke-width="1.2"/>
+    <g clip-path="url(#vent-clip)">
+      <rect x="138" y="270" width="90" height="22" rx="3" fill="#2b63d9"/><rect x="224" y="270" width="4" height="22" fill="#60a5fa" fill-opacity="0.7"/>
+    </g>
+    <path d="M152 314 Q168 302 183 314 Q198 302 214 314" fill="none" stroke="#dc3c3d" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5"><animate attributeName="stroke-dashoffset" from="22" to="0" dur="1.2s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.3;0.95;0.3" dur="1.2s" repeatCount="indefinite"/></path>
+    <!-- Clean hardware captions -->
+    <text x="68" y="328" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">FAN ACTIVE</text>
+    <text x="183" y="328" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">FRONT VENT · SEALED 0°</text>
+    <text x="316" y="328" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">6 BUTTONS</text>
+  </g>
+</svg>

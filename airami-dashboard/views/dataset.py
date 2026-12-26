@@ -4,11 +4,15 @@ import streamlit as st
 
 from airami.config import DATASET_PATH, LABELS, MIN_DATASET_ROWS, OFFLINE_AFTER_S, ROOT
 from airami.forecast import SESSION_GAP_S, split_sessions
-from airami.ui import condition_bar, link
+from airami.ui import condition_bar, link, page_header
 
 runtime = link()
 
-st.header("Dataset", anchor=False)
+page_header(
+    "Data Collection",
+    "Dataset",
+    "Record labelled ESP32 sessions while staging real room conditions, then export data/dataset.csv for training.",
+)
 st.markdown(
     "Record **real ESP32 readings** while you stage each condition, so every row carries the true "
     "label. Simulated readings are never recorded. Example sessions: clean room air for **AMAN**, "

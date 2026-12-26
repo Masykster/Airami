@@ -15,13 +15,18 @@ def isolated_runtime(tmp_path, monkeypatch):
     ui.link.clear()
 
 
-@pytest.mark.parametrize("view", ["live", "history", "dataset", "model", "assistant"])
+@pytest.mark.parametrize("view", ["home", "live", "history", "dataset", "model", "assistant"])
 def test_view_renders_without_errors(view):
     app = AppTest.from_file(f"../views/{view}.py", default_timeout=20).run()
     assert not app.exception
 
 
-@pytest.mark.parametrize("view", ["live", "history", "dataset"])
+def test_app_shell_renders_without_errors():
+    app = AppTest.from_file("../app.py", default_timeout=20).run()
+    assert not app.exception
+
+
+@pytest.mark.parametrize("view", ["home", "live", "history", "dataset"])
 def test_view_renders_with_readings(view):
     import json
     import time
@@ -64,3 +69,17 @@ def test_condition_switches_while_recording_without_stopping():
     app.button_group[0].set_value("BERESIKO").run()
     assert not app.exception
     assert runtime.recording_label == "BERESIKO"
+
+
+def test_home_interactive_demo_switches_scenarios():
+    app = AppTest.from_file("../views/home.py", default_timeout=20).run()
+    assert not app.exception
+    assert any("hero3d-canvas" in h.value for h in app.html)
+    assert any("viewer3d.js" in h.value for h in app.html)
+    assert any("response_bahaya.svg" in h.value for h in app.html)
+    app.button_group[0].set_value("Clean Room · AMAN").run()
+    assert not app.exception
+    assert any("response_aman.svg" in h.value for h in app.html)
+    app.button_group[0].set_value("Early Haze · BERESIKO").run()
+    assert not app.exception
+    assert any("response_beresiko.svg" in h.value for h in app.html)

@@ -6,7 +6,16 @@ import streamlit as st
 
 from airami.config import COMMANDS, LABELS, OFFLINE_AFTER_S, TIMEZONE
 from airami.model import load_metrics
-from airami.ui import condition_label, controls_unlocked, device_state, forecaster, led_panel, link, trend_chart
+from airami.ui import (
+    condition_label,
+    controls_unlocked,
+    device_state,
+    forecaster,
+    led_panel,
+    link,
+    page_header,
+    trend_chart,
+)
 
 runtime = link()
 
@@ -23,7 +32,11 @@ COMMAND_GROUPS = {
     "Vent": (":material/window:", ("VENT_OPEN", "VENT_CLOSE")),
 }
 
-st.header("Live monitor", anchor=False)
+page_header(
+    "Realtime Telemetry",
+    "Live monitor",
+    "Live ESP32 sensor stream, on-device classification, 5-minute early-warning forecast, and manual override controls.",
+)
 
 
 def local_time(ts: float) -> pd.Timestamp:
@@ -60,7 +73,13 @@ def sensor_row(latest: dict, recent: pd.DataFrame) -> None:
 def live_panel():
     latest = runtime.store.latest()
     if latest is None:
-        st.info("Waiting for telemetry. Power on the ESP32 or turn on the virtual device in the sidebar.")
+        with st.container(border=True):
+            st.info("Waiting for telemetry. Power on the ESP32 or start the virtual device to preview live data.")
+            if not runtime.simulator.running and st.button(
+                "Start virtual device", type="primary", icon=":material/play_arrow:"
+            ):
+                runtime.simulator.start()
+                st.rerun()
         return
 
     age = time.time() - latest["ts"]

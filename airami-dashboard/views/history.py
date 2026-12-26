@@ -4,7 +4,7 @@ import streamlit as st
 
 from airami.config import LABELS
 from airami.store import summarize_history
-from airami.ui import condition_bar, history_chart, link
+from airami.ui import condition_bar, history_chart, link, page_header
 
 runtime = link()
 
@@ -18,7 +18,11 @@ STATS = [
     ("sg", "Gas score · SG", "", 0),
 ]
 
-st.header("History", anchor=False)
+page_header(
+    "Telemetry Archive",
+    "History",
+    "Synchronized multi-sensor timeline, condition distribution, and raw CSV export.",
+)
 
 range_col, source_col = st.columns(2)
 window = range_col.segmented_control("Time range", list(RANGES), default="1 hour")

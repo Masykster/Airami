@@ -5,15 +5,15 @@ import streamlit as st
 
 from airami.assistant import ask, build_context
 from airami.model import load_metrics
-from airami.ui import forecaster, link, settings
+from airami.ui import forecaster, link, page_header, settings
 
 runtime = link()
 llm = settings().llm
 
-st.header("AI assistant")
-st.caption(
-    "Ask about the current air condition. Answers use only the live readings and model output shown "
-    "below; they are advice, not a safety system."
+page_header(
+    "Grounded Advisor",
+    "AI Assistant",
+    "Ask about the current indoor air condition. Answers use only real readings, history, and forecast output.",
 )
 
 if llm is None:

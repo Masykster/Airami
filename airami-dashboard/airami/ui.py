@@ -16,6 +16,7 @@ from airami.link import Link
 from airami.model import Predictor
 from airami.store import Store
 from airami.telegram_bot import TelegramBot
+from airami.viewer3d import render_viewer_html
 
 # The colours of the device's own LEDs: the only place status colour appears. Keep them in
 # step with greenColor, yellowColor and redColor in .streamlit/config.toml.
@@ -359,3 +360,635 @@ def controls_unlocked() -> bool:
     elif entered:
         st.error("Wrong password.")
     return False
+
+
+GLOBAL_CSS = f"""
+<style>
+  :root {{
+    --airami-accent: {ACCENT};
+    --airami-green: {STATUS_COLORS["AMAN"]};
+    --airami-yellow: {STATUS_COLORS["BERESIKO"]};
+    --airami-red: {STATUS_COLORS["BAHAYA"]};
+    --airami-mono: {MONO};
+    --airami-border: color-mix(in srgb, currentColor 13%, transparent);
+    --airami-border-strong: color-mix(in srgb, currentColor 22%, transparent);
+    --airami-surface: color-mix(in srgb, currentColor 3.5%, transparent);
+    --airami-surface-elevated: color-mix(in srgb, currentColor 5.5%, transparent);
+    --airami-text-2: color-mix(in srgb, currentColor 74%, transparent);
+    --airami-text-3: color-mix(in srgb, currentColor 56%, transparent);
+  }}
+
+  /* Constrain content to a clean web-app measure on ultra-wide displays */
+  .stMainBlockContainer {{
+    max-width: 1260px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-bottom: 4rem;
+  }}
+
+  /* Live figures keep their width while they update */
+  [data-testid='stMetricValue'], [data-testid='stMetricDelta'] {{
+    font-variant-numeric: tabular-nums;
+  }}
+
+  /* Subtle top navbar border polish */
+  header[data-testid='stHeader'] {{
+    border-bottom: 1px solid var(--airami-border);
+    backdrop-filter: blur(10px);
+  }}
+
+  /* Hide default Streamlit footer */
+  footer {{
+    visibility: hidden;
+  }}
+
+  @keyframes airami-pulse {{
+    0%, 100% {{ opacity: 1; transform: scale(1); }}
+    50% {{ opacity: 0.45; transform: scale(0.86); }}
+  }}
+
+  @keyframes airami-spin {{
+    from {{ transform: rotate(0deg); }}
+    to {{ transform: rotate(360deg); }}
+  }}
+
+  @keyframes airami-ripple {{
+    0% {{ transform: scale(0.75); opacity: 0.72; }}
+    100% {{ transform: scale(1.65); opacity: 0; }}
+  }}
+
+  @keyframes airami-flow {{
+    0% {{ stroke-dashoffset: 24; opacity: 0.35; }}
+    50% {{ opacity: 0.9; }}
+    100% {{ stroke-dashoffset: 0; opacity: 0.35; }}
+  }}
+
+  @keyframes airami-led-breathe {{
+    0%, 100% {{ opacity: 0.55; transform: scale(1); }}
+    50% {{ opacity: 0.18; transform: scale(1.38); }}
+  }}
+
+  @keyframes airami-oled-blink {{
+    0%, 49% {{ opacity: 1; }}
+    50%, 100% {{ opacity: 0.25; }}
+  }}
+
+  .airami-fan-spinning {{
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: airami-spin 0.65s linear infinite;
+  }}
+
+  .airami-alarm-ring {{
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: airami-ripple 1.6s ease-out infinite;
+  }}
+
+  .airami-alarm-ring-2 {{
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: airami-ripple 1.6s ease-out 0.8s infinite;
+  }}
+
+  .airami-led-halo {{
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: airami-led-breathe 1.8s ease-in-out infinite;
+  }}
+
+  .airami-led-halo-fast {{
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: airami-led-breathe 0.75s ease-in-out infinite;
+  }}
+
+  .airami-air-stream {{
+    stroke-dasharray: 5 7;
+    animation: airami-flow 1.4s linear infinite;
+  }}
+
+  .airami-oled-dot {{
+    animation: airami-oled-blink 1.2s step-end infinite;
+  }}
+
+  .airami-eyebrow {{
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--airami-border);
+    background: var(--airami-surface);
+    font-family: var(--airami-mono);
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--airami-text-2);
+    margin-bottom: 18px;
+  }}
+
+  .airami-pulse-dot {{
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    animation: airami-pulse 2.2s ease-in-out infinite;
+  }}
+
+  .airami-hero-title {{
+    font-size: clamp(2.1rem, 3.8vw, 3.25rem);
+    font-weight: 500;
+    line-height: 1.08;
+    letter-spacing: -0.025em;
+    margin: 0 0 18px 0;
+  }}
+
+  .airami-hero-lead {{
+    font-size: 1.06rem;
+    line-height: 1.62;
+    color: var(--airami-text-2);
+    max-width: 56ch;
+    margin: 0 0 8px 0;
+  }}
+
+  .airami-section-kicker {{
+    font-family: var(--airami-mono);
+    font-size: 11.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--airami-accent);
+    margin: 0 0 6px 0;
+  }}
+
+  .airami-section-title {{
+    font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+    font-weight: 500;
+    letter-spacing: -0.018em;
+    line-height: 1.2;
+    margin: 0 0 8px 0;
+  }}
+
+  .airami-section-sub {{
+    font-size: 0.96rem;
+    line-height: 1.58;
+    color: var(--airami-text-2);
+    max-width: 66ch;
+    margin: 0 0 20px 0;
+  }}
+
+  .airami-page-header {{
+    padding-bottom: 12px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--airami-border);
+  }}
+
+  .airami-page-header h1 {{
+    font-size: 1.85rem;
+    font-weight: 500;
+    letter-spacing: -0.018em;
+    line-height: 1.15;
+    margin: 0;
+  }}
+
+  .airami-page-header p {{
+    font-size: 0.94rem;
+    color: var(--airami-text-2);
+    margin: 6px 0 0 0;
+    max-width: 72ch;
+  }}
+
+  /* Proof metrics strip */
+  .airami-proof-grid {{
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin: 8px 0 8px 0;
+  }}
+
+  .airami-proof-card {{
+    padding: 18px 20px;
+    border-radius: 12px;
+    border: 1px solid var(--airami-border);
+    background: var(--airami-surface);
+  }}
+
+  .airami-proof-value {{
+    font-family: var(--airami-mono);
+    font-size: 1.75rem;
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    margin-bottom: 6px;
+  }}
+
+  .airami-proof-label {{
+    font-size: 0.88rem;
+    font-weight: 500;
+    margin-bottom: 4px;
+  }}
+
+  .airami-proof-detail {{
+    font-size: 0.8rem;
+    color: var(--airami-text-3);
+    line-height: 1.45;
+  }}
+
+  /* Hardware preview card on hero */
+  .airami-device-card {{
+    padding: 22px 24px;
+    border-radius: 14px;
+    border: 1px solid var(--airami-border-strong);
+    background:
+      radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--airami-accent) 9%, transparent), transparent 56%),
+      var(--airami-surface);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }}
+
+  .airami-device-head {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--airami-border);
+  }}
+
+  .airami-mini-grid {{
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }}
+
+  .airami-mini-stat {{
+    padding: 10px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--airami-border);
+    background: color-mix(in srgb, currentColor 2.5%, transparent);
+  }}
+
+  .airami-mini-stat-label {{
+    font-size: 11.5px;
+    color: var(--airami-text-3);
+    margin-bottom: 4px;
+  }}
+
+  .airami-mini-stat-value {{
+    font-family: var(--airami-mono);
+    font-size: 1.05rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }}
+
+  /* Three-state automated response cards */
+  .airami-state-grid {{
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }}
+
+  .airami-state-card {{
+    padding: 20px;
+    border-radius: 12px;
+    border: 1px solid var(--airami-border);
+    background: var(--airami-surface);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }}
+
+  .airami-state-head {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }}
+
+  .airami-state-name {{
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 1.05rem;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+  }}
+
+  .airami-state-tag {{
+    font-family: var(--airami-mono);
+    font-size: 11.5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--airami-border);
+    color: var(--airami-text-2);
+  }}
+
+  .airami-spec-list {{
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 16px;
+    font-size: 0.85rem;
+    padding-top: 8px;
+    border-top: 1px solid var(--airami-border);
+  }}
+
+  .airami-spec-key {{
+    color: var(--airami-text-3);
+  }}
+
+  .airami-spec-val {{
+    font-family: var(--airami-mono);
+    font-size: 0.82rem;
+    text-align: right;
+  }}
+
+  /* Architecture 4-step pipeline */
+  .airami-arch-grid {{
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }}
+
+  .airami-arch-step {{
+    padding: 18px;
+    border-radius: 12px;
+    border: 1px solid var(--airami-border);
+    background: var(--airami-surface);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }}
+
+  .airami-step-num {{
+    font-family: var(--airami-mono);
+    font-size: 11.5px;
+    color: var(--airami-accent);
+    letter-spacing: 0.06em;
+  }}
+
+  .airami-step-title {{
+    font-size: 0.98rem;
+    font-weight: 500;
+  }}
+
+  .airami-step-desc {{
+    font-size: 0.84rem;
+    line-height: 1.55;
+    color: var(--airami-text-2);
+  }}
+
+  .airami-chip-row {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: auto;
+    padding-top: 8px;
+  }}
+
+  .airami-chip {{
+    font-family: var(--airami-mono);
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--airami-border);
+    color: var(--airami-text-2);
+  }}
+
+  /* Trust bar under hero CTAs */
+  .airami-trust-row {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 22px;
+    margin-top: 16px;
+    font-size: 0.83rem;
+    color: var(--airami-text-3);
+  }}
+
+  .airami-trust-item {{
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }}
+
+  /* Interactive hardware demo stage */
+  .airami-sim-stage {{
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 16px;
+    padding: 22px;
+    border-radius: 14px;
+    border: 1px solid var(--airami-border-strong);
+    background: var(--airami-surface);
+    margin-top: 10px;
+  }}
+
+  .airami-sim-visual {{
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px;
+    border-radius: 11px;
+    border: 1px solid var(--airami-border);
+    background: color-mix(in srgb, currentColor 2.5%, transparent);
+  }}
+
+  .airami-tg-bubble {{
+    padding: 14px 16px;
+    border-radius: 11px;
+    border: 1px solid var(--airami-border);
+    background: color-mix(in srgb, var(--airami-accent) 7%, transparent);
+    font-size: 0.84rem;
+    line-height: 1.5;
+  }}
+
+  .airami-tg-header {{
+    font-family: var(--airami-mono);
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--airami-accent);
+    margin-bottom: 6px;
+  }}
+
+  /* Comparison matrix */
+  .airami-compare-wrap {{
+    border-radius: 14px;
+    border: 1px solid var(--airami-border);
+    overflow-x: auto;
+    background: var(--airami-surface);
+  }}
+
+  .airami-compare {{
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+  }}
+
+  .airami-compare th,
+  .airami-compare td {{
+    padding: 14px 18px;
+    text-align: left;
+    border-bottom: 1px solid var(--airami-border);
+  }}
+
+  .airami-compare tr:last-child td {{
+    border-bottom: none;
+  }}
+
+  .airami-compare th {{
+    font-size: 0.78rem;
+    font-family: var(--airami-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--airami-text-3);
+  }}
+
+  .airami-compare th.is-airami,
+  .airami-compare td.is-airami {{
+    background: color-mix(in srgb, var(--airami-accent) 8%, transparent);
+    font-weight: 500;
+  }}
+
+  .airami-compare th.is-airami {{
+    color: var(--airami-accent);
+  }}
+
+  /* Use-case cards */
+  .airami-usecase-grid {{
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }}
+
+  .airami-usecase-card {{
+    padding: 22px;
+    border-radius: 12px;
+    border: 1px solid var(--airami-border);
+    background: var(--airami-surface);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: border-color 0.18s ease, transform 0.18s ease;
+  }}
+
+  .airami-usecase-card:hover {{
+    border-color: var(--airami-border-strong);
+    transform: translateY(-2px);
+  }}
+
+  .airami-usecase-tag {{
+    font-family: var(--airami-mono);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--airami-accent);
+  }}
+
+  .airami-usecase-title {{
+    font-size: 1.05rem;
+    font-weight: 500;
+    line-height: 1.25;
+  }}
+
+  .airami-usecase-body {{
+    font-size: 0.87rem;
+    line-height: 1.58;
+    color: var(--airami-text-2);
+  }}
+
+  /* Closing CTA banner */
+  .airami-cta-banner {{
+    padding: 28px 30px;
+    border-radius: 16px;
+    border: 1px solid color-mix(in srgb, var(--airami-accent) 35%, var(--airami-border));
+    background:
+      radial-gradient(circle at 92% 15%, color-mix(in srgb, var(--airami-accent) 16%, transparent), transparent 55%),
+      var(--airami-surface);
+    margin-bottom: 14px;
+  }}
+
+  .airami-cta-title {{
+    font-size: clamp(1.35rem, 2.3vw, 1.9rem);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    line-height: 1.18;
+    margin: 0 0 8px 0;
+  }}
+
+  .airami-cta-sub {{
+    font-size: 0.96rem;
+    color: var(--airami-text-2);
+    max-width: 60ch;
+    margin: 0;
+    line-height: 1.55;
+  }}
+
+  /* Footer */
+  .airami-footer {{
+    margin-top: 28px;
+    padding-top: 20px;
+    border-top: 1px solid var(--airami-border);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px 32px;
+    font-size: 0.82rem;
+    color: var(--airami-text-3);
+    line-height: 1.55;
+  }}
+
+  @media (max-width: 960px) {{
+    .airami-proof-grid,
+    .airami-arch-grid {{
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }}
+    .airami-state-grid,
+    .airami-usecase-grid,
+    .airami-sim-stage {{
+      grid-template-columns: 1fr;
+    }}
+  }}
+
+  @media (max-width: 600px) {{
+    .airami-proof-grid,
+    .airami-arch-grid {{
+      grid-template-columns: 1fr;
+    }}
+  }}
+</style>
+"""
+
+
+def inject_global_styles() -> None:
+    st.html(GLOBAL_CSS)
+
+
+def page_header(eyebrow: str, title: str, subtitle: str = "") -> None:
+    sub_html = f"<p>{html.escape(subtitle)}</p>" if subtitle else ""
+    st.html(
+        '<div class="airami-page-header">'
+        f"<h1>{html.escape(title)}</h1>"
+        f"{sub_html}"
+        "</div>"
+    )
+
+
+def product_viewer_3d(
+    *,
+    active_label: str | None = "AMAN",
+    height: int = 440,
+    viewer_id: str = "airami3d",
+) -> None:
+    """Interactive WebGL2 3D showcase of the real Airami v16 printed enclosure."""
+    st.html(
+        render_viewer_html(
+            active_label=active_label,
+            height=height,
+            viewer_id=viewer_id,
+        ),
+        unsafe_allow_javascript=True,
+    )
+

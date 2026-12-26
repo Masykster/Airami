@@ -2,24 +2,34 @@ import logging
 
 import streamlit as st
 
+from airami.config import ROOT
 from airami.simulator import SCENARIOS
-from airami.ui import link, settings, telegram_bot
+from airami.ui import inject_global_styles, link, settings, telegram_bot
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-st.set_page_config(page_title="Airami Dashboard", page_icon=":material/air:", layout="wide")
-st.logo(":material/air:", size="large")
-# Live figures keep their width while they update.
-st.html("<style>[data-testid='stMetricValue'],[data-testid='stMetricDelta']{font-variant-numeric:tabular-nums}</style>")
+LOGO_PATH = str(ROOT / "static" / "logo.svg")
+LOGO_ICON_PATH = str(ROOT / "static" / "logo-icon.svg")
+
+st.set_page_config(
+    page_title="Airami · Indoor Smoke-Exposure Monitor",
+    page_icon=LOGO_ICON_PATH,
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+st.logo(LOGO_PATH, size="large", icon_image=LOGO_ICON_PATH)
+inject_global_styles()
+
+home_page = st.Page("views/home.py", title="Home", icon=":material/home:", url_path="", default=True)
+live_page = st.Page("views/live.py", title="Live Monitor", icon=":material/monitoring:", url_path="live")
+history_page = st.Page("views/history.py", title="History", icon=":material/timeline:", url_path="history")
+dataset_page = st.Page("views/dataset.py", title="Dataset", icon=":material/dataset:", url_path="dataset")
+model_page = st.Page("views/model.py", title="ML Models", icon=":material/model_training:", url_path="model")
+assistant_page = st.Page("views/assistant.py", title="AI Assistant", icon=":material/smart_toy:", url_path="assistant")
 
 navigation = st.navigation(
-    [
-        st.Page("views/live.py", title="Live", icon=":material/monitoring:", default=True),
-        st.Page("views/history.py", title="History", icon=":material/timeline:"),
-        st.Page("views/dataset.py", title="Dataset", icon=":material/dataset:"),
-        st.Page("views/model.py", title="Model", icon=":material/model_training:"),
-        st.Page("views/assistant.py", title="Assistant", icon=":material/smart_toy:"),
-    ]
+    [home_page, live_page, history_page, dataset_page, model_page, assistant_page],
+    position="top",
 )
 
 runtime = link()
@@ -46,25 +56,31 @@ def connection_lines() -> tuple[str, str]:
     return f"{mqtt[0]}  \n{telegram[0]}", f"{mqtt[1]}  \n{telegram[1]}"
 
 
-with st.sidebar:
-    st.caption("Airami v3 · indoor smoke-exposure monitor")
-
+if navigation == home_page:
     if runtime.recording_label:
         st.error(f"Recording ESP32 readings as **{runtime.recording_label}**", icon=":material/fiber_manual_record:")
+else:
+    with st.sidebar:
+        st.caption("Airami v3 · indoor smoke-exposure monitor")
 
-    st.caption("Connections")
-    lines, details = connection_lines()
-    st.markdown(lines, help=details)
+        if runtime.recording_label:
+            st.error(f"Recording ESP32 readings as **{runtime.recording_label}**", icon=":material/fiber_manual_record:")
 
-    st.caption("Simulation")
-    simulate = st.toggle("Virtual device", value=runtime.simulator.running, help="Feeds the dashboard from a virtual device")
-    if simulate and not runtime.simulator.running:
-        runtime.simulator.start()
-    elif not simulate and runtime.simulator.running:
-        runtime.simulator.stop()
-    if simulate:
-        runtime.simulator.scenario = st.selectbox(
-            "Scenario", list(SCENARIOS), index=list(SCENARIOS).index(runtime.simulator.scenario)
+        st.caption("Connections")
+        lines, details = connection_lines()
+        st.markdown(lines, help=details)
+
+        st.caption("Simulation")
+        simulate = st.toggle(
+            "Virtual device", value=runtime.simulator.running, help="Feeds the dashboard from a virtual device"
         )
+        if simulate and not runtime.simulator.running:
+            runtime.simulator.start()
+        elif not simulate and runtime.simulator.running:
+            runtime.simulator.stop()
+        if simulate:
+            runtime.simulator.scenario = st.selectbox(
+                "Scenario", list(SCENARIOS), index=list(SCENARIOS).index(runtime.simulator.scenario)
+            )
 
 navigation.run()

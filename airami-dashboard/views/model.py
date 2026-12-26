@@ -7,9 +7,13 @@ from airami.forecast import load_forecast_metrics, train_forecast
 from airami.edge import EDGE_MODEL_PATH, render
 from airami.model import MODEL_FILE, ModelFile, load_metrics, train
 from airami.synthetic import SYNTHETIC_DATASET_PATH, generate
-from airami.ui import ACCENT, GRID_COLOR, style_figure
+from airami.ui import ACCENT, GRID_COLOR, page_header, style_figure
 
-st.header("Model")
+page_header(
+    "Machine Learning Pipeline",
+    "ML Models",
+    "Train and evaluate the Random Forest classifier and 5-minute forecaster, then export edge_model.py for the ESP32.",
+)
 st.markdown(
     "A scikit-learn **Random Forest** classifies each reading as AMAN, BERESIKO or BAHAYA from "
     "temperature, humidity and the firmware's gas (SG), gas-rise (SD) and darkening (SV) scores. "
