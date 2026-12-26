@@ -55,6 +55,15 @@
 #define OLED_I2C_ADDR 0x3C
 #endif
 
+// Controller OLED: 1 = SH1106 (layar 1.3" I2C, offset kolom +2), 0 = SSD1306 (0.96" / Wokwi).
+#ifndef OLED_SH1106
+#define OLED_SH1106 1
+#endif
+
+#ifndef OLED_COL_OFFSET
+#define OLED_COL_OFFSET (OLED_SH1106 ? 2 : 0)
+#endif
+
 // Jalur Audio I2S Half-Duplex (INMP441 RX + MAX98357A TX berbagi BCLK & WS;
 // tidak pernah aktif bersamaan sehingga 5 pin INPUT_PULLUP bebas untuk keypad 3x2).
 // INMP441: 3.3V, L/R -> GND (kanal kiri). MAX98357A: 5V eksternal + GND bersama.

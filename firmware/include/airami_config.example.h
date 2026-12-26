@@ -38,6 +38,9 @@
 // Opsional: durasi pemanasan MQ-2 saat boot (detik). Default 120 s.
 // #define GAS_WARMUP_S 120
 
+// Controller OLED: 1 untuk 1.3" SH1106 (default perangkat fisik), 0 untuk 0.96" SSD1306 / Wokwi.
+#define OLED_SH1106 1
+
 // Opsional: Voice-to-Talk Gen AI via LAN Voice Gateway di airami-dashboard.
 // Set VOICE_ENABLED true dan arahkan VOICE_HOST ke IP lokal PC/laptop yang menjalankan dasbor.
 #define VOICE_ENABLED false

@@ -7,7 +7,8 @@
 
 namespace airami {
 
-// Lightweight SSD1306 128x64 I2C driver (0x3C) backed by pure C++ OledCanvas.
+// Lightweight SH1106 (1.3") / SSD1306 (0.96") 128x64 I2C driver (0x3C) using
+// universal Page Addressing Mode, backed by pure C++ OledCanvas.
 // Designed so a missing or glitching OLED never blocks boot or triggers fail-safe.
 class OledDisplay {
  public:
