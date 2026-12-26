@@ -121,30 +121,24 @@
     {
       "type": "wokwi-pushbutton",
       "id": "mic_btn",
-      "top": 611,
-      "left": -19.2,
+      "top": 290,
+      "left": 60,
       "attrs": { "color": "black" }
     },
-    {
-      "type": "wokwi-logic-analyzer",
-      "id": "audio_la",
-      "top": 576.35,
-      "left": 403.2,
-      "attrs": {}
-    },
+    { "type": "wokwi-logic-analyzer", "id": "audio_la", "top": 420, "left": 100, "attrs": {} },
     {
       "type": "wokwi-text",
       "id": "t_mic",
-      "top": 662.4,
-      "left": -86.4,
+      "top": 345,
+      "left": 30,
       "attrs": { "text": "DUMMY INMP441 (SD=33)" }
     },
     {
       "type": "wokwi-text",
       "id": "t_amp",
-      "top": 681.6,
-      "left": 384,
-      "attrs": { "text": "DUMMY I2S: D0=BCLK D1=LRC D2=DIN\nD3=SCK D4=WS" }
+      "top": 500,
+      "left": 60,
+      "attrs": { "text": "DUMMY I2S: D0=BCLK D1=WS D2=DIN" }
     },
     {
       "type": "wokwi-text",
@@ -156,16 +150,58 @@
     {
       "type": "wokwi-buzzer",
       "id": "spk_dummy",
-      "top": 400,
-      "left": 320,
+      "top": 396,
+      "left": 443.4,
       "attrs": { "volume": "0.2" }
     },
     {
       "type": "wokwi-text",
       "id": "t_spk",
       "top": 489.6,
-      "left": 268.8,
-      "attrs": { "text": "DUMMY SPEAKER (GPIO14)" }
+      "left": 384,
+      "attrs": { "text": "DUMMY SPEAKER (GPIO25)" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "b1",
+      "top": -20,
+      "left": 480,
+      "attrs": { "color": "blue", "label": "B1 Voice", "key": "1" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "b2",
+      "top": -20,
+      "left": 590,
+      "attrs": { "color": "red", "label": "B2 Mute", "key": "2" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "b3",
+      "top": 60,
+      "left": 480,
+      "attrs": { "color": "yellow", "label": "B3 Mode", "key": "3" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "b4",
+      "top": 60,
+      "left": 590,
+      "attrs": { "color": "white", "label": "B4 OLED", "key": "4" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "b5",
+      "top": 140,
+      "left": 480,
+      "attrs": { "color": "green", "label": "B5 Vent", "key": "5" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "b6",
+      "top": 140,
+      "left": 590,
+      "attrs": { "color": "black", "label": "B6 Fan", "key": "6" }
     }
   ],
   "connections": [
@@ -207,14 +243,24 @@
     [ "fan_res:2", "esp:GND.1", "black", [] ],
     [ "esp:33", "mic_btn:1.l", "white", [] ],
     [ "mic_btn:2.l", "esp:3V3", "red", [] ],
-    [ "esp:26", "audio_la:D0", "green", [] ],
-    [ "esp:27", "audio_la:D1", "yellow", [] ],
-    [ "esp:14", "audio_la:D2", "orange", [] ],
-    [ "esp:32", "audio_la:D3", "violet", [] ],
-    [ "esp:25", "audio_la:D4", "gray", [] ],
     [ "audio_la:GND", "esp:GND.2", "black", [] ],
     [ "spk_dummy:1", "esp:GND.2", "black", [] ],
-    [ "spk_dummy:2", "esp:14", "orange", [] ]
+    [ "esp:26", "audio_la:D0", "green", [] ],
+    [ "esp:27", "audio_la:D1", "yellow", [] ],
+    [ "esp:25", "audio_la:D2", "orange", [] ],
+    [ "spk_dummy:2", "esp:25", "orange", [] ],
+    [ "b1:1.l", "esp:32", "violet", [] ],
+    [ "b1:2.l", "esp:14", "gray", [] ],
+    [ "b2:1.l", "esp:32", "violet", [] ],
+    [ "b2:2.l", "esp:13", "gray", [] ],
+    [ "b3:1.l", "esp:16", "violet", [] ],
+    [ "b3:2.l", "esp:14", "gray", [] ],
+    [ "b4:1.l", "esp:16", "violet", [] ],
+    [ "b4:2.l", "esp:13", "gray", [] ],
+    [ "b5:1.l", "esp:17", "violet", [] ],
+    [ "b5:2.l", "esp:14", "gray", [] ],
+    [ "b6:1.l", "esp:17", "violet", [] ],
+    [ "b6:2.l", "esp:13", "gray", [] ]
   ],
   "dependencies": {}
 }
