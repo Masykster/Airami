@@ -7,11 +7,12 @@
 namespace airami {
 
 using CommandCallback = void (*)(const char* command);
+using WifiTickCallback = void (*)(uint32_t now_ms);
 
 class NetworkMqtt {
  public:
   void begin(CommandCallback on_command);
-  bool connect_wifi_blocking(uint32_t timeout_ms);
+  bool connect_wifi_blocking(uint32_t timeout_ms, WifiTickCallback on_tick = nullptr);
   bool try_connect_mqtt();
   void tick(uint32_t now_ms);
   bool publish_telemetry(const char* json_payload);

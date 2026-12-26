@@ -26,6 +26,7 @@ constexpr size_t kFrameSamples = 256;  // 16 ms @ 16 kHz -> 512 bytes PCM16
 constexpr uint32_t kConnectTimeoutMs = 3000;
 constexpr uint32_t kResponseTimeoutMs = 25000;
 constexpr uint32_t kMinRecordMs = 450;
+constexpr uint32_t kVoiceUiIntervalMs = 130;
 
 // Software gain shift for INMP441 24-bit left-justified in 32-bit I2S frame.
 // Right-shifting by 14 gives ~+12 dB over nominal 16-bit full scale for comfortable room speech.
@@ -34,6 +35,21 @@ inline int16_t convert_inmp441_sample(int32_t raw) {
   if (scaled > 32767) scaled = 32767;
   if (scaled < -32768) scaled = -32768;
   return static_cast<int16_t>(scaled);
+}
+
+// Compute fast normalized 0..100 loudness envelope from PCM16 samples for OLED animation.
+uint8_t compute_audio_level(const int16_t* samples, size_t count, int32_t full_scale = 8000) {
+  if (!samples || count == 0 || full_scale <= 0) {
+    return 0;
+  }
+  uint32_t sum_abs = 0;
+  for (size_t i = 0; i < count; ++i) {
+    const int32_t s = samples[i];
+    sum_abs += static_cast<uint32_t>(s < 0 ? -s : s);
+  }
+  const uint32_t avg = sum_abs / static_cast<uint32_t>(count);
+  const uint32_t pct = (avg * 100U) / static_cast<uint32_t>(full_scale);
+  return static_cast<uint8_t>(pct > 100U ? 100U : pct);
 }
 
 bool send_chunk(WiFiClient& client, const uint8_t* data, size_t len) {
@@ -49,9 +65,12 @@ bool send_chunk(WiFiClient& client, const uint8_t* data, size_t len) {
   return client.write(reinterpret_cast<const uint8_t*>("\r\n"), 2) == 2;
 }
 
-bool read_line(WiFiClient& client, char* buf, size_t buf_size, uint32_t timeout_ms) {
+template <typename TickFn>
+bool read_line_with_tick(WiFiClient& client, char* buf, size_t buf_size, uint32_t timeout_ms,
+                         TickFn&& on_wait_tick) {
   size_t pos = 0;
   const uint32_t deadline = millis() + timeout_ms;
+  uint32_t last_tick = millis();
   while (static_cast<int32_t>(deadline - millis()) > 0) {
     while (client.available() > 0) {
       const int ch = client.read();
@@ -70,10 +89,19 @@ bool read_line(WiFiClient& client, char* buf, size_t buf_size, uint32_t timeout_
     if (!client.connected() && !client.available()) {
       break;
     }
+    const uint32_t now = millis();
+    if ((now - last_tick) >= 160U) {
+      last_tick = now;
+      on_wait_tick();
+    }
     delay(5);
   }
   buf[pos] = '\0';
   return false;
+}
+
+bool read_line(WiFiClient& client, char* buf, size_t buf_size, uint32_t timeout_ms) {
+  return read_line_with_tick(client, buf, buf_size, timeout_ms, []() {});
 }
 
 bool starts_with_icase(const char* s, const char* prefix) {
@@ -89,9 +117,9 @@ bool starts_with_icase(const char* s, const char* prefix) {
 
 }  // namespace
 
-void VoicePtt::begin(PttHeldCallback is_ptt_held, VoiceStatusCallback on_status) {
+void VoicePtt::begin(PttHeldCallback is_ptt_held, VoiceVisualCallback on_visual) {
   is_ptt_held_ = is_ptt_held;
-  on_status_ = on_status;
+  on_visual_ = on_visual;
   pinMode(PIN_I2S_SPK_DIN, OUTPUT);
   digitalWrite(PIN_I2S_SPK_DIN, LOW);
   configured_ = VOICE_ENABLED && (std::strlen(VOICE_HOST) > 0) && (is_ptt_held_ != nullptr);
@@ -103,9 +131,10 @@ void VoicePtt::begin(PttHeldCallback is_ptt_held, VoiceStatusCallback on_status)
   }
 }
 
-void VoicePtt::show_status(const char* line1, const char* line2) {
-  if (on_status_ != nullptr) {
-    on_status_(line1, line2);
+void VoicePtt::emit_visual(VoiceVisualState state, uint8_t audio_level, const char* title,
+                           const char* subtitle, bool partial_face_only) {
+  if (on_visual_ != nullptr) {
+    on_visual_(state, audio_level, title, subtitle, partial_face_only);
   }
 }
 
@@ -197,19 +226,19 @@ bool VoicePtt::run_session() {
   }
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("[VOICE] WiFi belum terhubung");
-    show_status("Voice offline", "WiFi terputus");
+    emit_visual(VoiceVisualState::NOTICE, 0, "Voice offline", "WiFi terputus");
     delay(1200);
     return false;
   }
 
   Serial.printf("[VOICE] Mulai sesi PTT (free heap %u B)\n", ESP.getFreeHeap());
-  show_status("Menghubungkan...", "Voice Gateway");
+  emit_visual(VoiceVisualState::CONNECTING, 0, "Menghubungkan...", "Voice Gateway");
 
   WiFiClient client;
   client.setTimeout(kConnectTimeoutMs);
   if (!client.connect(VOICE_HOST, VOICE_PORT)) {
     Serial.printf("[VOICE] gagal konek ke %s:%d\n", VOICE_HOST, VOICE_PORT);
-    show_status("Voice gagal", "Gateway offline");
+    emit_visual(VoiceVisualState::NOTICE, 0, "Voice gagal", "Gateway offline");
     delay(1200);
     return false;
   }
@@ -232,7 +261,7 @@ bool VoicePtt::run_session() {
 
   if (!start_mic_i2s()) {
     client.stop();
-    show_status("Voice gagal", "Mic I2S error");
+    emit_visual(VoiceVisualState::NOTICE, 0, "Voice gagal", "Mic I2S error");
     delay(1200);
     return false;
   }
@@ -248,22 +277,16 @@ bool VoicePtt::run_session() {
 
   const uint32_t rec_start_ms = millis();
   uint32_t last_ui_s = 999;
+  uint32_t last_anim_ms = 0;
   size_t total_sent = 0;
   bool upload_ok = true;
-  char time_line[24];
+  char time_line[24] = "";
 
   while (is_ptt_held_ != nullptr && is_ptt_held_()) {
-    const uint32_t elapsed_ms = millis() - rec_start_ms;
+    const uint32_t now = millis();
+    const uint32_t elapsed_ms = now - rec_start_ms;
     if (elapsed_ms >= VOICE_MAX_RECORD_MS) {
       break;
-    }
-    const uint32_t sec = elapsed_ms / 1000U;
-    if (sec != last_ui_s) {
-      last_ui_s = sec;
-      std::snprintf(time_line, sizeof(time_line), "Rekam %lus/%lus",
-                    static_cast<unsigned long>(sec + 1),
-                    static_cast<unsigned long>(VOICE_MAX_RECORD_MS / 1000U));
-      show_status("Mendengarkan...", time_line);
     }
     if (i2s_read(I2S_NUM_0, raw_buf, sizeof(raw_buf), &bytes_read, pdMS_TO_TICKS(100)) != ESP_OK) {
       continue;
@@ -281,6 +304,21 @@ bool VoicePtt::run_session() {
       break;
     }
     total_sent += pcm_bytes;
+
+    // Live audio-reactive soundwaves on OLED (partial-page flush keeps I2S glitch-free).
+    const uint32_t sec = elapsed_ms / 1000U;
+    const bool sec_changed = (sec != last_ui_s);
+    if (sec_changed || (now - last_anim_ms) >= kVoiceUiIntervalMs) {
+      last_anim_ms = now;
+      if (sec_changed) {
+        last_ui_s = sec;
+        std::snprintf(time_line, sizeof(time_line), "Rekam %lus/%lus",
+                      static_cast<unsigned long>(sec + 1),
+                      static_cast<unsigned long>(VOICE_MAX_RECORD_MS / 1000U));
+      }
+      const uint8_t level = compute_audio_level(pcm_buf, n_samples, 5500);
+      emit_visual(VoiceVisualState::LISTENING, level, "Mendengarkan...", time_line, !sec_changed);
+    }
   }
 
   stop_mic_i2s();
@@ -290,10 +328,10 @@ bool VoicePtt::run_session() {
     client.stop();
     if (rec_ms < kMinRecordMs) {
       Serial.println("[VOICE] rekaman terlalu singkat (<0.45 s)");
-      show_status("Tahan tombol", "lebih lama");
+      emit_visual(VoiceVisualState::NOTICE, 0, "Tahan tombol", "lebih lama");
     } else {
       Serial.println("[VOICE] kirim audio terputus");
-      show_status("Voice gagal", "Upload putus");
+      emit_visual(VoiceVisualState::NOTICE, 0, "Voice gagal", "Upload putus");
     }
     delay(900);
     return false;
@@ -302,20 +340,23 @@ bool VoicePtt::run_session() {
   // Finalize chunked request body.
   if (client.write(reinterpret_cast<const uint8_t*>("0\r\n\r\n"), 5) != 5) {
     client.stop();
-    show_status("Voice gagal", "Koneksi putus");
+    emit_visual(VoiceVisualState::NOTICE, 0, "Voice gagal", "Koneksi putus");
     delay(900);
     return false;
   }
   client.flush();
   Serial.printf("[VOICE] Kirim %u B (%lu ms), tunggu Gemini...\n",
                 static_cast<unsigned int>(total_sent), static_cast<unsigned long>(rec_ms));
-  show_status("Memproses AI...", "Tunggu sebentar");
+  emit_visual(VoiceVisualState::THINKING, 0, "Memproses AI...", "Tunggu sebentar");
 
   char line[128];
-  if (!read_line(client, line, sizeof(line), kResponseTimeoutMs)) {
+  const bool got_status = read_line_with_tick(client, line, sizeof(line), kResponseTimeoutMs, [&]() {
+    emit_visual(VoiceVisualState::THINKING, 0, "Memproses AI...", "Tunggu sebentar", true);
+  });
+  if (!got_status) {
     client.stop();
     Serial.println("[VOICE] timeout tunggu respon gateway");
-    show_status("Voice timeout", "Coba lagi");
+    emit_visual(VoiceVisualState::NOTICE, 0, "Voice timeout", "Coba lagi");
     delay(1200);
     return false;
   }
@@ -351,19 +392,19 @@ bool VoicePtt::run_session() {
     client.stop();
     Serial.printf("[VOICE] HTTP error %d\n", http_status);
     std::snprintf(time_line, sizeof(time_line), "HTTP %d", http_status);
-    show_status("Voice gagal", time_line);
+    emit_visual(VoiceVisualState::NOTICE, 0, "Voice gagal", time_line);
     delay(1200);
     return false;
   }
 
   if (!start_spk_i2s(reply_rate)) {
     client.stop();
-    show_status("Voice gagal", "Speaker error");
+    emit_visual(VoiceVisualState::NOTICE, 0, "Voice gagal", "Speaker error");
     delay(1200);
     return false;
   }
 
-  show_status("Menjawab...", ai_status);
+  emit_visual(VoiceVisualState::SPEAKING, 35, "Menjawab...", ai_status, false);
   Serial.printf("[VOICE] Putar audio %ld B @ %lu Hz (free heap %u B)\n",
                 static_cast<long>(content_length),
                 static_cast<unsigned long>(reply_rate),
@@ -372,6 +413,7 @@ bool VoicePtt::run_session() {
   uint8_t rx_buf[512];
   size_t total_played = 0;
   uint32_t last_rx_ms = millis();
+  uint32_t last_talk_anim_ms = millis();
   uint8_t carry_byte = 0;
   bool has_carry = false;
 
@@ -411,6 +453,13 @@ bool VoicePtt::run_session() {
           }
           size_t written = 0;
           i2s_write(I2S_NUM_1, rx_buf, total_chunk, &written, pdMS_TO_TICKS(500));
+
+          const uint32_t now = millis();
+          if ((now - last_talk_anim_ms) >= kVoiceUiIntervalMs) {
+            last_talk_anim_ms = now;
+            const uint8_t level = compute_audio_level(samples, count, 6500);
+            emit_visual(VoiceVisualState::SPEAKING, level, "Menjawab...", ai_status, true);
+          }
         }
       }
     } else {

@@ -49,13 +49,23 @@ bool NetworkMqtt::wifi_connected() const {
   return WiFi.status() == WL_CONNECTED;
 }
 
-bool NetworkMqtt::connect_wifi_blocking(uint32_t timeout_ms) {
+bool NetworkMqtt::connect_wifi_blocking(uint32_t timeout_ms, WifiTickCallback on_tick) {
   Serial.printf("[WiFi] Menghubungkan ke %s", WIFI_SSID);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   const uint32_t t0 = millis();
+  uint32_t last_dot_ms = t0;
+  uint32_t last_tick_ms = 0;
   while (WiFi.status() != WL_CONNECTED && (millis() - t0) < timeout_ms) {
-    delay(500);
-    Serial.print('.');
+    const uint32_t now = millis();
+    if (on_tick != nullptr && (now - last_tick_ms) >= 120U) {
+      last_tick_ms = now;
+      on_tick(now);
+    }
+    if ((now - last_dot_ms) >= 500U) {
+      last_dot_ms = now;
+      Serial.print('.');
+    }
+    delay(25);
   }
   if (WiFi.status() == WL_CONNECTED) {
     Serial.printf(" OK (%s)\n", WiFi.localIP().toString().c_str());

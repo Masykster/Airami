@@ -2,9 +2,13 @@
 
 #include <cstdint>
 
+#include "oled_cute.h"
+
 namespace airami {
 
-using VoiceStatusCallback = void (*)(const char* line1, const char* line2);
+using VoiceVisualCallback = void (*)(VoiceVisualState state, uint8_t audio_level,
+                                     const char* title, const char* subtitle,
+                                     bool partial_face_only);
 using PttHeldCallback = bool (*)();
 
 // Half-duplex Push-to-Talk voice client for ESP32 DevKit C V4 (no PSRAM):
@@ -13,7 +17,7 @@ using PttHeldCallback = bool (*)();
 // Voice Gateway, and streams the returned PCM reply directly into the speaker.
 class VoicePtt {
  public:
-  void begin(PttHeldCallback is_ptt_held, VoiceStatusCallback on_status = nullptr);
+  void begin(PttHeldCallback is_ptt_held, VoiceVisualCallback on_visual = nullptr);
 
   bool is_configured() const { return configured_; }
 
@@ -26,10 +30,11 @@ class VoicePtt {
   void stop_mic_i2s();
   bool start_spk_i2s(uint32_t sample_rate);
   void stop_spk_i2s();
-  void show_status(const char* line1, const char* line2 = nullptr);
+  void emit_visual(VoiceVisualState state, uint8_t audio_level, const char* title,
+                   const char* subtitle = nullptr, bool partial_face_only = false);
 
   PttHeldCallback is_ptt_held_ = nullptr;
-  VoiceStatusCallback on_status_ = nullptr;
+  VoiceVisualCallback on_visual_ = nullptr;
   bool configured_ = false;
 };
 

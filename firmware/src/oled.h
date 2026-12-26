@@ -3,9 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "oled_canvas.h"
+
 namespace airami {
 
-// Lightweight SSD1306 128x64 I2C driver (0x3C) with built-in 5x7 Flash font.
+// Lightweight SSD1306 128x64 I2C driver (0x3C) backed by pure C++ OledCanvas.
 // Designed so a missing or glitching OLED never blocks boot or triggers fail-safe.
 class OledDisplay {
  public:
@@ -15,23 +17,28 @@ class OledDisplay {
   bool probe();
   bool send_cmd(uint8_t cmd);
 
-  void clear();
-  // Draw ASCII string at pixel row y (0, 8, 16, ..., 56). 21 chars fit at 6px pitch.
-  void draw_text(uint8_t x, uint8_t y, const char* text);
+  OledCanvas& canvas() { return canvas_; }
+  const OledCanvas& canvas() const { return canvas_; }
+
+  void clear() { canvas_.clear(); }
+  // Convenience wrapper kept for hwtest_main.cpp compatibility.
+  void draw_text(uint8_t x, uint8_t y, const char* text) { canvas_.draw_text(x, y, text); }
+
   bool flush();
+  // Partial-page flush (pages 0..7) for low-latency updates during I2S voice audio.
+  bool flush_pages(uint8_t first_page, uint8_t last_page);
 
   bool is_ready() const { return ready_; }
   uint32_t failed_frames() const { return failed_frames_; }
 
  private:
-  static constexpr uint8_t kWidth = 128;
-  static constexpr uint8_t kHeight = 64;
-  static constexpr size_t kBufferSize = (kWidth * kHeight) / 8;  // 1024 bytes
+  static constexpr uint8_t kWidth = static_cast<uint8_t>(OledCanvas::kWidth);
+  static constexpr uint8_t kHeight = static_cast<uint8_t>(OledCanvas::kHeight);
 
   uint8_t addr_ = 0x3C;
   bool ready_ = false;
   uint32_t failed_frames_ = 0;
-  uint8_t buffer_[kBufferSize]{};
+  OledCanvas canvas_{};
 };
 
 }  // namespace airami

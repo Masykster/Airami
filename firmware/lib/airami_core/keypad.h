@@ -39,10 +39,11 @@ inline const char* button_name(Button b) {
 }
 
 enum class OledPage : uint8_t {
-  MAIN = 0,
-  SCORES = 1,
-  CONTROLS = 2,
-  COUNT = 3,
+  FACE = 0,
+  MAIN = 1,
+  SCORES = 2,
+  CONTROLS = 3,
+  COUNT = 4,
 };
 
 inline OledPage next_oled_page(OledPage current) {

@@ -13,6 +13,7 @@
 #include "keypad_hw.h"
 #include "network_mqtt.h"
 #include "oled.h"
+#include "oled_cute.h"
 #include "params.h"
 #include "pins.h"
 #include "telemetry.h"
@@ -37,8 +38,13 @@ constexpr const char* kInferenceEngine = "edge-ml";
 constexpr const char* kInferenceEngine = "wrs-fallback";
 #endif
 
+constexpr uint32_t kOledFaceAnimMs = 85;   // ~12 FPS smooth expressive eyes & toasts
+constexpr uint32_t kOledSlowAnimMs = 180;  // Subtle icon animation on summary page
+constexpr uint32_t kToastDurationMs = 1200;
+
 DHT g_dht(PIN_DHT, kDhtSensorType);
 airami::OledDisplay g_oled;
+airami::CuteOledRenderer g_ui;
 airami::Actuators g_actuators;
 airami::NetworkMqtt g_net;
 airami::KeypadHardware g_keypad;
@@ -55,7 +61,11 @@ airami::Debouncer g_debouncer(airami::CONFIRM_READINGS);
 bool g_manual_mode = false;
 uint32_t g_manual_since_ms = 0;
 bool g_alarm_muted = false;
-airami::OledPage g_oled_page = airami::OledPage::MAIN;
+airami::OledPage g_oled_page = airami::OledPage::FACE;
+
+airami::ToastKind g_toast = airami::ToastKind::NONE;
+uint32_t g_toast_until_ms = 0;
+bool g_oled_err_logged = false;
 
 airami::Status g_current_status = airami::Status::AMAN;
 bool g_has_prediction = false;
@@ -75,18 +85,58 @@ uint8_t g_dht_fail_count = 0;
 
 uint32_t g_last_read_ms = 0;
 uint32_t g_last_pub_ms = 0;
+uint32_t g_last_oled_ms = 0;
 
-void oled_two_lines(const char* line1, const char* line2 = nullptr) {
+void flush_oled_safe(bool partial_face_only = false) {
   if (!g_oled.is_ready()) {
     return;
   }
-  g_oled.clear();
-  g_oled.draw_text(0, 15, line1);
-  if (line2 != nullptr) {
-    g_oled.draw_text(0, 30, line2);
-  }
-  if (!g_oled.flush()) {
+  const bool ok = partial_face_only ? g_oled.flush_pages(1, 6) : g_oled.flush();
+  if (ok) {
+    g_oled_err_logged = false;
+  } else if (!g_oled_err_logged) {
+    g_oled_err_logged = true;
     Serial.println("[OLED] gagal kirim frame");
+  }
+}
+
+void trigger_toast(airami::ToastKind kind, uint32_t now_ms) {
+  g_toast = kind;
+  g_toast_until_ms = now_ms + kToastDurationMs;
+}
+
+void on_voice_visual(airami::VoiceVisualState state, uint8_t audio_level, const char* title,
+                     const char* subtitle, bool partial_face_only) {
+  if (!g_oled.is_ready()) {
+    return;
+  }
+  g_ui.render_voice(g_oled.canvas(), state, audio_level, title, subtitle, millis());
+  flush_oled_safe(partial_face_only);
+}
+
+void on_wifi_tick(uint32_t now_ms) {
+  if (!g_oled.is_ready()) {
+    return;
+  }
+  g_ui.render_wifi_connecting(g_oled.canvas(), now_ms);
+  flush_oled_safe(false);
+}
+
+void play_boot_wakeup() {
+  if (!g_oled.is_ready()) {
+    return;
+  }
+  constexpr uint32_t kBootDurMs = 1400;
+  const uint32_t t0 = millis();
+  while (true) {
+    const uint32_t elapsed = millis() - t0;
+    const float p = static_cast<float>(elapsed) / static_cast<float>(kBootDurMs);
+    g_ui.render_boot_wakeup(g_oled.canvas(), p);
+    flush_oled_safe(false);
+    if (elapsed >= kBootDurMs) {
+      break;
+    }
+    delay(70);
   }
 }
 
@@ -111,14 +161,17 @@ bool is_ptt_held_trampoline() {
 }
 
 void on_mqtt_command(const char* cmd) {
+  const uint32_t now = millis();
   if (std::strcmp(cmd, "MODE_AUTO") == 0) {
     g_manual_mode = false;
     if (g_have_data) {
       apply_auto_with_mute();
     }
+    trigger_toast(airami::ToastKind::MODE_AUTO, now);
   } else if (std::strcmp(cmd, "MODE_MANUAL") == 0) {
     enter_manual();
     g_actuators.set_buzzer(false);
+    trigger_toast(airami::ToastKind::MODE_MANUAL, now);
   } else if (std::strcmp(cmd, "ON") == 0) {
     enter_manual();
     g_actuators.set_leds(true, true, true);
@@ -132,28 +185,41 @@ void on_mqtt_command(const char* cmd) {
     enter_manual();
     g_actuators.set_servo_angle(180);
     g_actuators.set_vent_state_label("MANUAL_OPEN(180)");
+    trigger_toast(airami::ToastKind::VENT_OPEN, now);
   } else if (std::strcmp(cmd, "VENT_CLOSE") == 0) {
     enter_manual();
     g_actuators.set_servo_angle(0);
     g_actuators.set_vent_state_label("MANUAL_CLOSED(0)");
+    trigger_toast(airami::ToastKind::VENT_CLOSED, now);
   }
 }
 
 void calibrate_baseline() {
   Serial.printf("[BOOT] Pemanasan MQ-2 selama %d s...\n", GAS_WARMUP_S);
-  char line2[24];
-  for (int remaining = GAS_WARMUP_S; remaining > 0; --remaining) {
-    std::snprintf(line2, sizeof(line2), "Sisa %d s", remaining);
-    oled_two_lines("Pemanasan MQ-2", line2);
-    delay(1000);
+  const uint32_t warmup_ms = static_cast<uint32_t>(GAS_WARMUP_S) * 1000U;
+  const uint32_t t0 = millis();
+  while ((millis() - t0) < warmup_ms) {
+    const uint32_t now = millis();
+    const uint32_t elapsed = now - t0;
+    const int remaining_s = static_cast<int>((warmup_ms - elapsed + 999U) / 1000U);
+    if (g_oled.is_ready()) {
+      g_ui.render_warmup(g_oled.canvas(), remaining_s, GAS_WARMUP_S, now);
+      flush_oled_safe(false);
+    }
+    delay(110);
   }
 
-  oled_two_lines("Kalibrasi baseline", "Udara harus bersih");
   uint32_t total_mq = 0;
   uint32_t total_ldr = 0;
   for (uint8_t i = 0; i < airami::CALIBRATION_SAMPLES; ++i) {
     total_mq += static_cast<uint32_t>(analogRead(PIN_GAS));
     total_ldr += static_cast<uint32_t>(analogRead(PIN_LDR));
+    if (g_oled.is_ready()) {
+      const float frac =
+          static_cast<float>(i + 1U) / static_cast<float>(airami::CALIBRATION_SAMPLES);
+      g_ui.render_calibrating(g_oled.canvas(), frac, millis());
+      flush_oled_safe(false);
+    }
     delay(airami::CALIBRATION_DELAY_MS);
   }
 
@@ -221,93 +287,58 @@ bool read_sensors(uint32_t now_ms) {
   return g_dht_fail_count < airami::DHT_MAX_FAILS;
 }
 
-void update_oled_screen() {
+void update_oled_screen(uint32_t now_ms) {
   if (!g_oled.is_ready()) {
     return;
   }
-  char row[24];
-  g_oled.clear();
-
-  if (g_oled_page == airami::OledPage::MAIN) {
-    g_oled.draw_text(0, 0, "AIRAMI v3   [1/3]");
-
-    if (g_has_prediction) {
-      std::snprintf(row, sizeof(row), "AI:%s %.0f%%",
-                    airami::status_name(g_last_prediction.label),
-                    g_last_prediction.confidence * 100.0f);
-    } else {
-      std::snprintf(row, sizeof(row), "WRS! %s", airami::status_name(g_current_status));
-    }
-    g_oled.draw_text(0, 12, row);
-
-    std::snprintf(row, sizeof(row), "T:%.1fC RH:%.0f%%", g_temp, g_hum);
-    g_oled.draw_text(0, 24, row);
-
-    std::snprintf(row, sizeof(row), "SG:%.0f  WRS:%.0f", g_sg, g_wrs);
-    g_oled.draw_text(0, 34, row);
-
-    std::snprintf(row, sizeof(row), "V:%ddeg FAN:%s",
-                  g_actuators.servo_angle(),
-                  g_actuators.fan_state() ? "ON" : "OFF");
-    g_oled.draw_text(0, 44, row);
-
-    std::snprintf(row, sizeof(row), "%s MQ:%s%s",
-                  g_manual_mode ? "MAN" : "AUTO",
-                  g_net.mqtt_connected() ? "OK" : "X",
-                  g_alarm_muted ? " MUTE" : "");
-    g_oled.draw_text(0, 56, row);
-  } else if (g_oled_page == airami::OledPage::SCORES) {
-    g_oled.draw_text(0, 0, "SENSORS     [2/3]");
-
-    std::snprintf(row, sizeof(row), "LDR:%.0f MQ2:%.0f", g_ldr, g_mq2);
-    g_oled.draw_text(0, 10, row);
-
-    std::snprintf(row, sizeof(row), "SG:%.0f  SD:%.0f", g_sg, g_sd);
-    g_oled.draw_text(0, 20, row);
-
-    std::snprintf(row, sizeof(row), "ST:%.0f  SH:%.0f", g_st, g_sh);
-    g_oled.draw_text(0, 30, row);
-
-    std::snprintf(row, sizeof(row), "SV:%.0f  WRS:%.0f", g_sv, g_wrs);
-    g_oled.draw_text(0, 40, row);
-
-    std::snprintf(row, sizeof(row), "ENG:%s", kInferenceEngine);
-    g_oled.draw_text(0, 52, row);
-  } else {
-    g_oled.draw_text(0, 0, "CONTROLS    [3/3]");
-
-    if (g_manual_mode) {
-      const uint32_t elapsed = millis() - g_manual_since_ms;
-      const uint32_t left_s =
-          elapsed < airami::MANUAL_TIMEOUT_MS ? (airami::MANUAL_TIMEOUT_MS - elapsed) / 1000U : 0;
-      std::snprintf(row, sizeof(row), "Mode:MANUAL (%lus)", static_cast<unsigned long>(left_s));
-    } else {
-      std::snprintf(row, sizeof(row), "Mode:AUTO  %s", g_alarm_muted ? "MUTED" : "ALARM");
-    }
-    g_oled.draw_text(0, 10, row);
-
-    std::snprintf(row, sizeof(row), "Vent:%3d  Fan:%s",
-                  g_actuators.servo_angle(),
-                  g_actuators.fan_state() ? "ON" : "OFF");
-    g_oled.draw_text(0, 20, row);
-
-    if (WiFi.status() == WL_CONNECTED) {
-      std::snprintf(row, sizeof(row), "IP:%s", WiFi.localIP().toString().c_str());
-    } else {
-      std::snprintf(row, sizeof(row), "WiFi:Offline");
-    }
-    g_oled.draw_text(0, 30, row);
-
-    std::snprintf(row, sizeof(row), "Voice:%s", g_voice.is_configured() ? "READY" : "OFF");
-    g_oled.draw_text(0, 40, row);
-
-    g_oled.draw_text(0, 50, "1:AI 2:MT 3:MD");
-    g_oled.draw_text(0, 57, "4:PG 5:VN 6:FN");
+  if (g_toast != airami::ToastKind::NONE && static_cast<int32_t>(g_toast_until_ms - now_ms) <= 0) {
+    g_toast = airami::ToastKind::NONE;
   }
 
-  if (!g_oled.flush()) {
-    Serial.println("[OLED] gagal perbarui layar");
+  char ip_buf[20] = "";
+  const bool wifi_ok = (WiFi.status() == WL_CONNECTED);
+  if (wifi_ok && g_oled_page == airami::OledPage::CONTROLS) {
+    const IPAddress ip = WiFi.localIP();
+    std::snprintf(ip_buf, sizeof(ip_buf), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
   }
+
+  airami::OledUiState ui_state;
+  ui_state.page = g_oled_page;
+  ui_state.status = g_current_status;
+  ui_state.sensor_error = (g_dht_fail_count >= airami::DHT_MAX_FAILS);
+  ui_state.has_prediction = g_has_prediction;
+  ui_state.predicted_status = g_last_prediction.label;
+  ui_state.confidence = g_last_prediction.confidence;
+  ui_state.temp = g_temp;
+  ui_state.hum = g_hum;
+  ui_state.ldr = g_ldr;
+  ui_state.mq2 = g_mq2;
+  ui_state.sg = g_sg;
+  ui_state.sd = g_sd;
+  ui_state.st = g_st;
+  ui_state.sh = g_sh;
+  ui_state.sv = g_sv;
+  ui_state.wrs = g_wrs;
+  ui_state.servo_angle = g_actuators.servo_angle();
+  ui_state.fan_on = g_actuators.fan_state();
+  ui_state.manual_mode = g_manual_mode;
+  if (g_manual_mode) {
+    const uint32_t elapsed = now_ms - g_manual_since_ms;
+    ui_state.manual_left_s =
+        elapsed < airami::MANUAL_TIMEOUT_MS ? (airami::MANUAL_TIMEOUT_MS - elapsed) / 1000U : 0;
+  }
+  ui_state.alarm_muted = g_alarm_muted;
+  ui_state.wifi_connected = wifi_ok;
+  ui_state.mqtt_connected = g_net.mqtt_connected();
+  ui_state.voice_ready = g_voice.is_configured();
+  ui_state.ip_str = ip_buf;
+  ui_state.engine = kInferenceEngine;
+  ui_state.toast = g_toast;
+  ui_state.toast_until_ms = g_toast_until_ms;
+
+  g_ui.render(g_oled.canvas(), ui_state, now_ms);
+  flush_oled_safe(false);
+  g_last_oled_ms = now_ms;
 }
 
 void publish_telemetry() {
@@ -369,10 +400,11 @@ void handle_keypad(uint32_t now) {
         apply_auto_with_mute();
       }
     } else {
-      oled_two_lines("Voice nonaktif", "Set VOICE_ENABLED");
+      on_voice_visual(airami::VoiceVisualState::NOTICE, 0, "Voice nonaktif", "Set VOICE_ENABLED",
+                      false);
       delay(1000);
     }
-    update_oled_screen();
+    update_oled_screen(millis());
     return;
   }
 
@@ -384,8 +416,12 @@ void handle_keypad(uint32_t now) {
     Serial.printf("[BTN] B2: Alarm buzzer %s\n", g_alarm_muted ? "MUTED" : "UNMUTED");
     if (g_alarm_muted) {
       g_actuators.set_buzzer(false);
-    } else if (!g_manual_mode && g_have_data) {
-      apply_auto_with_mute();
+      trigger_toast(airami::ToastKind::ALARM_MUTED, now);
+    } else {
+      if (!g_manual_mode && g_have_data) {
+        apply_auto_with_mute();
+      }
+      trigger_toast(airami::ToastKind::ALARM_ON, now);
     }
   }
 
@@ -397,18 +433,23 @@ void handle_keypad(uint32_t now) {
       if (g_have_data) {
         apply_auto_with_mute();
       }
+      trigger_toast(airami::ToastKind::MODE_AUTO, now);
     } else {
       enter_manual();
       g_actuators.set_buzzer(false);
       Serial.println("[BTN] B3: Mode -> MANUAL (5 mnt)");
+      trigger_toast(airami::ToastKind::MODE_MANUAL, now);
     }
     state_changed = true;
   }
 
-  // B4: Cycle OLED display page (Main -> Scores -> Controls)
+  // B4: Cycle OLED display page (Face -> Summary -> Sensors -> Controls)
   if ((pressed & airami::button_mask(airami::Button::OLED_PAGE)) != 0) {
+    g_toast = airami::ToastKind::NONE;
     g_oled_page = airami::next_oled_page(g_oled_page);
-    Serial.printf("[BTN] B4: OLED page -> %u/3\n", static_cast<unsigned int>(g_oled_page) + 1U);
+    Serial.printf("[BTN] B4: OLED page -> %u/%u\n",
+                  static_cast<unsigned int>(g_oled_page) + 1U,
+                  static_cast<unsigned int>(airami::OledPage::COUNT));
   }
 
   // B5: Cycle manual vent position (OPEN 180 -> HALF 90 -> CLOSED 0)
@@ -419,6 +460,13 @@ void handle_keypad(uint32_t now) {
     g_actuators.set_servo_angle(next.angle);
     g_actuators.set_vent_state_label(next.label);
     Serial.printf("[BTN] B5: Vent -> %s\n", next.label);
+    if (next.angle > 135) {
+      trigger_toast(airami::ToastKind::VENT_OPEN, now);
+    } else if (next.angle > 45) {
+      trigger_toast(airami::ToastKind::VENT_HALF, now);
+    } else {
+      trigger_toast(airami::ToastKind::VENT_CLOSED, now);
+    }
     state_changed = true;
   }
 
@@ -429,10 +477,11 @@ void handle_keypad(uint32_t now) {
     const bool next_fan = !g_actuators.fan_state();
     g_actuators.set_fan(next_fan);
     Serial.printf("[BTN] B6: Fan -> %s\n", next_fan ? "ON" : "OFF");
+    trigger_toast(next_fan ? airami::ToastKind::FAN_ON : airami::ToastKind::FAN_OFF, now);
     state_changed = true;
   }
 
-  update_oled_screen();
+  update_oled_screen(now);
   if (state_changed) {
     publish_telemetry();
   }
@@ -457,6 +506,8 @@ void setup() {
 
   if (!g_oled.begin(PIN_SDA, PIN_SCL, OLED_I2C_ADDR, 0xFF)) {
     Serial.println("[OLED] tidak terdeteksi, lanjut tanpa layar");
+  } else {
+    play_boot_wakeup();
   }
 
 #ifdef AIRAMI_HAS_EDGE_MODEL
@@ -471,9 +522,8 @@ void setup() {
 
   g_net.begin(on_mqtt_command);
   g_keypad.begin();
-  g_voice.begin(is_ptt_held_trampoline, oled_two_lines);
-  oled_two_lines("Koneksi WiFi...");
-  g_net.connect_wifi_blocking(airami::WIFI_CONNECT_TIMEOUT_MS);
+  g_voice.begin(is_ptt_held_trampoline, on_voice_visual);
+  g_net.connect_wifi_blocking(airami::WIFI_CONNECT_TIMEOUT_MS, on_wifi_tick);
 
   calibrate_baseline();
   g_net.try_connect_mqtt();
@@ -481,6 +531,7 @@ void setup() {
   const uint32_t t0 = millis();
   g_last_read_ms = t0 - airami::READ_MS;
   g_last_pub_ms = t0 - airami::PUB_MS;
+  g_last_oled_ms = t0;
 }
 
 void loop() {
@@ -493,6 +544,7 @@ void loop() {
     if (g_have_data) {
       apply_auto_with_mute();
     }
+    trigger_toast(airami::ToastKind::MODE_AUTO, now);
   }
 
   if ((now - g_last_read_ms) >= airami::READ_MS) {
@@ -508,7 +560,7 @@ void loop() {
       apply_auto_with_mute();
     }
     // Di luar fail-safe: gangguan OLED tidak boleh memicu alarm.
-    update_oled_screen();
+    update_oled_screen(now);
   }
 
   if ((now - g_last_pub_ms) >= airami::PUB_MS) {
@@ -517,6 +569,23 @@ void loop() {
   }
 
   handle_keypad(now);
+
+  // Smooth non-blocking OLED animation ticks (face life, active toasts, spinning fan icon).
+  if (g_oled.is_ready()) {
+    const bool toast_active =
+        (g_toast != airami::ToastKind::NONE) && (static_cast<int32_t>(g_toast_until_ms - now) > 0);
+    const bool toast_just_ended =
+        (g_toast != airami::ToastKind::NONE) && (static_cast<int32_t>(g_toast_until_ms - now) <= 0);
+    const bool fast_anim = toast_active || (g_oled_page == airami::OledPage::FACE);
+    const bool slow_anim = (g_oled_page == airami::OledPage::MAIN && g_actuators.fan_state()) ||
+                           (g_oled_page == airami::OledPage::CONTROLS && g_manual_mode);
+
+    if (toast_just_ended ||
+        (fast_anim && (now - g_last_oled_ms) >= kOledFaceAnimMs) ||
+        (slow_anim && (now - g_last_oled_ms) >= kOledSlowAnimMs)) {
+      update_oled_screen(now);
+    }
+  }
 
   delay(20);
 }

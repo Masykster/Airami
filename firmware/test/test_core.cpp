@@ -5,6 +5,8 @@
 
 #include "classifier.h"
 #include "keypad.h"
+#include "oled_canvas.h"
+#include "oled_cute.h"
 #include "telemetry.h"
 #include "wrs.h"
 
@@ -239,14 +241,78 @@ void test_keypad_debounce_and_helpers() {
   const auto s3 = airami::next_manual_vent(s2.angle);
   CHECK(s3.angle == 180);
 
-  // OLED page cycle: MAIN -> SCORES -> CONTROLS -> MAIN.
-  auto page = airami::OledPage::MAIN;
+  // OLED page cycle: FACE -> MAIN -> SCORES -> CONTROLS -> FACE.
+  auto page = airami::OledPage::FACE;
+  page = airami::next_oled_page(page);
+  CHECK(page == airami::OledPage::MAIN);
   page = airami::next_oled_page(page);
   CHECK(page == airami::OledPage::SCORES);
   page = airami::next_oled_page(page);
   CHECK(page == airami::OledPage::CONTROLS);
   page = airami::next_oled_page(page);
-  CHECK(page == airami::OledPage::MAIN);
+  CHECK(page == airami::OledPage::FACE);
+}
+
+void test_cute_oled_canvas_and_renderer() {
+  airami::OledCanvas c;
+  c.clear();
+  CHECK(c.count_lit_pixels() == 0);
+
+  // Out-of-bounds pixels must be safely ignored.
+  c.set_pixel(-5, 10, true);
+  c.set_pixel(128, 10, true);
+  c.set_pixel(10, -1, true);
+  c.set_pixel(10, 64, true);
+  CHECK(c.count_lit_pixels() == 0);
+
+  c.fill_round_rect(10, 10, 20, 14, 4, true);
+  CHECK(c.get_pixel(20, 17));
+  CHECK(!c.get_pixel(10, 10));  // Rounded corner carved out
+
+  airami::CuteOledRenderer ui;
+  airami::OledUiState s;
+  s.temp = 27.4f;
+  s.hum = 58.0f;
+  s.wrs = 10.0f;
+  s.sg = 8.0f;
+  s.wifi_connected = true;
+  s.mqtt_connected = true;
+  s.ip_str = "192.168.1.42";
+
+  // Verify every page & mood renders non-empty and stays power-safe (<35% lit pixels).
+  constexpr size_t kMaxSafePixels = (128 * 64 * 35) / 100;
+  for (uint8_t p = 0; p < static_cast<uint8_t>(airami::OledPage::COUNT); ++p) {
+    s.page = static_cast<airami::OledPage>(p);
+    for (airami::Status st : {airami::Status::AMAN, airami::Status::BERESIKO, airami::Status::BAHAYA}) {
+      s.status = st;
+      ui.render(c, s, 4000);
+      CHECK(c.count_lit_pixels() > 100);
+      CHECK(c.count_lit_pixels() < kMaxSafePixels);
+    }
+  }
+
+  // Verify animations actually change frames across idle/blink/happy phases.
+  s.page = airami::OledPage::FACE;
+  s.status = airami::Status::AMAN;
+  ui.render(c, s, 200);
+  const size_t idle_px = c.count_lit_pixels();
+  ui.render(c, s, 1050);  // Blink
+  const size_t blink_px = c.count_lit_pixels();
+  CHECK(blink_px < idle_px);
+
+  // Verify lifecycle & voice screens stay within bounds and non-empty.
+  ui.render_boot_wakeup(c, 0.85f);
+  CHECK(c.count_lit_pixels() > 100 && c.count_lit_pixels() < kMaxSafePixels);
+  ui.render_wifi_connecting(c, 440);
+  CHECK(c.count_lit_pixels() > 100 && c.count_lit_pixels() < kMaxSafePixels);
+  ui.render_warmup(c, 60, 120, 500);
+  CHECK(c.count_lit_pixels() > 100 && c.count_lit_pixels() < kMaxSafePixels);
+  ui.render_calibrating(c, 0.5f, 300);
+  CHECK(c.count_lit_pixels() > 100 && c.count_lit_pixels() < kMaxSafePixels);
+  ui.render_voice(c, airami::VoiceVisualState::LISTENING, 70, "Mendengarkan...", "Rekam 2s/8s", 240);
+  CHECK(c.count_lit_pixels() > 100 && c.count_lit_pixels() < kMaxSafePixels);
+  ui.render_voice(c, airami::VoiceVisualState::SPEAKING, 60, "Menjawab...", "Status: AMAN", 240);
+  CHECK(c.count_lit_pixels() > 100 && c.count_lit_pixels() < kMaxSafePixels);
 }
 
 }  // namespace
@@ -259,6 +325,7 @@ int main() {
   test_tiny_forest();
   test_telemetry_json();
   test_keypad_debounce_and_helpers();
+  test_cute_oled_canvas_and_renderer();
   if (g_failures == 0) {
     std::printf("ALL airami_core TESTS PASSED\n");
     return 0;
