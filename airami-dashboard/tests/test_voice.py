@@ -64,6 +64,8 @@ def test_parse_settings_voice_falls_back_to_llm_key():
     )
     assert cfg.voice is not None
     assert cfg.voice.api_key == "llm-secret"
+    assert cfg.voice.model == "gemini-2.5-flash-lite"
+    assert cfg.voice.tts_model == "gemini-3.8-flash-lite-tts"
     assert cfg.voice.gateway_port == 8888
     assert cfg.voice.voice_name == "Zephyr"
 
@@ -130,7 +132,11 @@ def test_voice_service_end_to_end_and_tts_fallback():
             ),
         ]
     )
-    settings = VoiceSettings(api_key="super-secret-gemini-key", model="gemini-2.5-flash", tts_model="gemini-3.8-flash-tts")
+    settings = VoiceSettings(
+        api_key="super-secret-gemini-key",
+        model="gemini-2.5-flash-lite",
+        tts_model="gemini-3.8-flash-lite-tts",
+    )
     svc = VoiceService(settings, session=session)
 
     result = svc.answer_audio(b"fake-ogg-bytes", "audio/ogg", "Latest reading: AMAN")

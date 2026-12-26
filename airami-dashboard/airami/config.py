@@ -70,8 +70,8 @@ class TelegramSettings:
 @dataclass(frozen=True)
 class VoiceSettings:
     api_key: str
-    model: str = "gemini-2.5-flash"
-    tts_model: str = "gemini-3.8-flash-tts"
+    model: str = "gemini-2.5-flash-lite"
+    tts_model: str = "gemini-3.8-flash-lite-tts"
     voice_name: str = "Kore"
     api_base: str = "https://generativelanguage.googleapis.com/v1beta"
     gateway_host: str = "0.0.0.0"
@@ -125,8 +125,8 @@ def parse_settings(secrets: dict) -> Settings:
         else None,
         voice=VoiceSettings(
             api_key=voice_api_key,
-            model=voice.get("model", "gemini-2.5-flash"),
-            tts_model=voice.get("tts_model", "gemini-3.8-flash-tts"),
+            model=voice.get("model", "gemini-2.5-flash-lite"),
+            tts_model=voice.get("tts_model", "gemini-3.8-flash-lite-tts"),
             voice_name=voice.get("voice_name", "Kore"),
             api_base=voice.get("api_base", "https://generativelanguage.googleapis.com/v1beta").rstrip("/"),
             gateway_host=voice.get("gateway_host", "0.0.0.0"),

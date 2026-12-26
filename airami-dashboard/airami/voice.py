@@ -222,7 +222,7 @@ class VoiceService:
                     ],
                 }
             ],
-            "generationConfig": {"temperature": 0.2},
+            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 180},
         }
         body = self._post_gemini(self.settings.model, payload, timeout=45)
         try:
