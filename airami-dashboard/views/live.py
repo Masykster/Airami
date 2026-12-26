@@ -112,7 +112,7 @@ def live_panel():
         st.markdown("#### Device state")
         device_state(latest)
         if latest["engine"] == "wrs-fallback":
-            st.warning("No edge_model.py on the ESP32, so it uses the WRS rule fallback", icon=":material/memory:")
+            st.warning("No edge_model.h compiled into the ESP32 firmware, so it uses the WRS rule fallback", icon=":material/memory:")
         elif latest["device_model"] and trained and trained["trained_at"] != latest["device_model"]:
             st.warning(
                 "The ESP32 runs an older model than the dashboard. Export it on the Model page and upload it.",

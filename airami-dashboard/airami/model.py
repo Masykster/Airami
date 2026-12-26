@@ -82,7 +82,7 @@ def train(dataset_path: Path = DATASET_PATH, model_dir: Path = MODEL_DIR) -> dic
     X, y = df[list(FEATURES)], df["label"]
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)
 
-    # Small forest so the same model can later be exported to MicroPython for edge inference.
+    # Small forest so the same model exports cleanly to Flash-resident C++ (edge_model.h).
     model = RandomForestClassifier(n_estimators=20, max_depth=5, class_weight="balanced", random_state=42)
     model.fit(X_train, y_train)
     y_pred = model.predict(X_test)

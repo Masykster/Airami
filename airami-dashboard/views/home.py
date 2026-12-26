@@ -336,8 +336,8 @@ st.html(
     '<div class="airami-arch-step">'
     '<div class="airami-step-num">02 · ACTUATE</div>'
     '<div class="airami-step-title">Offline edge Random Forest</div>'
-    '<div class="airami-step-desc">Exported directly to precompiled MicroPython (.mpy) so LEDs, 180°→0° servo vent, fan, and buzzer react with zero Wi-Fi lag.</div>'
-    '<div class="airami-chip-row"><span class="airami-chip">edge_model.mpy</span><span class="airami-chip">WRS fallback</span></div>'
+    '<div class="airami-step-desc">Exported directly to a Flash-resident C++ header (edge_model.h, 0 B heap) so LEDs, 180°→0° servo vent, fan, and buzzer react with zero Wi-Fi lag.</div>'
+    '<div class="airami-chip-row"><span class="airami-chip">edge_model.h</span><span class="airami-chip">WRS fallback</span></div>'
     "</div>"
     '<div class="airami-arch-step">'
     '<div class="airami-step-num">03 · FORECAST</div>'
@@ -394,7 +394,7 @@ st.html(
     '<div class="airami-footer">'
     "<div>"
     "Airami v3 · Active Indoor Smoke-Exposure Defense &amp; 5-Minute Forecaster<br>"
-    "Samsung Innovation Campus Batch 8 (Stage 3) · ESP32 DevKit C V4 · MicroPython · scikit-learn · EMQX TLS · Streamlit"
+    "Samsung Innovation Campus Batch 8 (Stage 3) · ESP32 DevKit C V4 · C++ / PlatformIO · scikit-learn · EMQX TLS · Streamlit"
     "</div>"
     '<div style="max-width:48ch">'
     "Scientific note: SG, SD, and SV are baseline-relative MQ-2/LDR indices rather than calibrated ppm or PM2.5 readings. "

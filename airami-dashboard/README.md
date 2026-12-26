@@ -128,13 +128,12 @@ Commit `data/dataset.csv` and `models/` with the project: they are evidence for 
 The classifier runs on the ESP32 itself, so the LEDs, vent, fan and buzzer follow the model's
 prediction even without WiFi, as the guideline requires.
 
-1. Train on the Model page, then press **Write edge_model.py next to the firmware** (or run
-   `uv run python -m airami.edge`). The forest is exported as compact `array` tables plus a
-   small tree-walking function; tests check it reproduces the dashboard's probabilities.
-2. Upload and restart from the firmware folder: `tools/deploy`. It precompiles `main.py` and
-   `edge_model.py` to `.mpy` with `mpy-cross` and uploads them. Don't upload the `.py`
-   sources: compiling them on the ESP32 takes the RAM the TLS connection to the broker needs,
-   and MQTT then fails ("certificate is not correctly signed by the trusted CA", `ENOMEM`).
+1. Train on the Model page, then press **Write edge_model.h to firmware** (or run
+   `uv run python -m airami.edge`). The forest is exported as flat `constexpr` C++ tables in
+   `firmware/include/edge_model.h` (Flash-resident, 0 bytes of RAM heap); host `g++` tests verify
+   it reproduces the dashboard's probabilities.
+2. Compile and upload from the repo root: `tools/deploy`. PlatformIO builds the C++ firmware
+   with the embedded model and Mozilla/system Root CA bundle, then flashes the ESP32.
 
 The firmware then:
 
@@ -144,7 +143,7 @@ The firmware then:
 - Publishes `prediction`, `confidence`, `probabilities`, `engine` and `model` (version). The
   dashboard records the device's own prediction (marked "computed on the ESP32") and warns
   when the device runs an older model than the dashboard.
-- Without `edge_model.py` it falls back to the old WRS rule, shows `WRS!` on the OLED, and
+- Without `edge_model.h` it falls back to the WRS rule, shows `WRS!` on the OLED, and
   reports `engine: "wrs-fallback"`, which the dashboard flags.
 
 ## Telegram bot
@@ -170,7 +169,7 @@ programs polling the same bot conflict, and the sidebar shows the error.
 
 ## MCP server
 
-`airami/edge.py      Export of the classifier to MicroPython (edge_model.py)
+`airami/edge.py      Export of the classifier to C++ (firmware/include/edge_model.h)
 airami/telegram_bot.py Telegram alerts, status and authorized device control
 airami/mcp_server.py` lets any MCP client (Claude Code, Claude Desktop, Gemini CLI, ...) query
 Airami in natural language. It reads the same SQLite history as the dashboard, so keep the

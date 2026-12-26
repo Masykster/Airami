@@ -1,15 +1,11 @@
-"""Export the trained classifier to a MicroPython module for on-device (edge) inference.
+"""Export the trained classifier to a C++17 header for on-device ESP32 inference.
 
-The forest is written as compact `array` tables plus a small tree-walking loop instead of
-nested if/else code: generated branching code for a whole forest would not fit in the ESP32's
-RAM next to the TLS stack. Each table is initialised from a bytes literal, not a tuple of
-numbers: every number literal stays in the module's constant table for as long as its functions
-live (a boxed float costs 16 bytes), which used to hold ~30 KiB and starved the TLS handshake
-of heap ("certificate is not correctly signed"). Thresholds are stored as float32, the precision
-scikit-learn uses internally and the precision of MicroPython floats on the ESP32, so the device
-reproduces the dashboard's predictions.
+The forest is written as flat `constexpr` tables in `firmware/include/edge_model.h` so it
+lives in Flash (DROM) with 0 bytes of heap usage. Thresholds are stored as float32 (the
+largest float32 <= float64 threshold), matching scikit-learn's internal float32 feature
+comparisons so the ESP32 reproduces the dashboard's predictions.
 
-Export with:  uv run python -m airami.edge   (writes ../edge_model.py next to the firmware)
+Export with:  uv run python -m airami.edge
 """
 
 from pathlib import Path
@@ -19,38 +15,7 @@ import numpy as np
 from airami.config import LABELS, MODEL_DIR, ROOT
 from airami.model import MODEL_FILE, ModelFile, load_metrics
 
-EDGE_MODEL_PATH = ROOT.parent / "edge_model.py"
-
-RUNTIME = '''
-
-def _walk(t, x):
-    feature, threshold, left, right = FEATURE[t], THRESHOLD[t], LEFT[t], RIGHT[t]
-    node = 0
-    while feature[node] >= 0:
-        node = left[node] if x[feature[node]] <= threshold[node] else right[node]
-    return left[node] * N_CLASSES
-
-
-def predict_proba(x):
-    """x: (temperature, humidity, sg, sd, sv). Returns one probability per entry of LABELS."""
-    totals = [0.0] * N_CLASSES
-    for t in range(N_TREES):
-        leaf = _walk(t, x)
-        probs = PROBS[t]
-        for c in range(N_CLASSES):
-            totals[c] += probs[leaf + c]
-    return [total / N_TREES for total in totals]
-
-
-def predict(x):
-    """Returns (label, confidence, probabilities)."""
-    probabilities = predict_proba(x)
-    best = 0
-    for c in range(1, N_CLASSES):
-        if probabilities[c] > probabilities[best]:
-            best = c
-    return LABELS[best], probabilities[best], probabilities
-'''
+EDGE_MODEL_PATH = ROOT.parent / "firmware" / "include" / "edge_model.h"
 
 
 def _float32(value: float) -> np.float32:
@@ -60,56 +25,120 @@ def _float32(value: float) -> np.float32:
     return np.nextafter(rounded, np.float32(-np.inf)) if rounded > value else rounded
 
 
-# Little-endian item layout of each array typecode, matching the ESP32.
-DTYPES = {"b": "<i1", "h": "<i2", "f": "<f4"}
+def _cpp_float(value: float) -> str:
+    """Format a float32 with 9 significant digits so C++ parses the exact same IEEE-754 float32."""
+    f = float(np.float32(value))
+    if f == 0.0:
+        return "0.0f"
+    text = f"{f:.9g}"
+    if "." not in text and "e" not in text and "E" not in text:
+        text += ".0"
+    return text + "f"
+
+
+def _cpp_array(ctype: str, name: str, values: list[str], per_line: int = 12) -> str:
+    lines = []
+    for i in range(0, len(values), per_line):
+        lines.append("    " + ", ".join(values[i : i + per_line]) + ",")
+    body = "\n".join(lines)
+    return f"inline constexpr {ctype} {name}[{len(values)}] = {{\n{body}\n}};\n"
 
 
 def render(model, version: str, synthetic: bool) -> str:
+    """Render the trained Random Forest as a Flash-resident C++17 header (0 bytes heap)."""
     classes = [str(c) for c in model.classes_]
     if classes != sorted(LABELS) and set(classes) != set(LABELS):
         raise ValueError(f"Model classes {classes} do not match {LABELS}.")
     # Re-order leaf probabilities from the model's class order to LABELS order.
     order = [classes.index(label) for label in LABELS]
+    n_classes = len(LABELS)
 
-    feature, threshold, left, right, probs = [], [], [], [], []
+    node_offsets, leaf_offsets = [], []
+    flat_feature, flat_threshold, flat_left, flat_right, flat_probs = [], [], [], [], []
+    node_cursor, leaf_cursor = 0, 0
+
     for estimator in model.estimators_:
         tree = estimator.tree_
         is_leaf = tree.children_left == -1
         leaf_index = np.cumsum(is_leaf) - 1
         values = tree.value[:, 0, :]
         values = values / values.sum(axis=1, keepdims=True)
-        feature.append(np.where(is_leaf, -1, tree.feature))
-        threshold.append([_float32(v) for v in np.where(is_leaf, 0.0, tree.threshold)])
-        # A leaf stores its row in the probability table in LEFT.
-        left.append(np.where(is_leaf, leaf_index, tree.children_left))
-        right.append(np.where(is_leaf, 0, tree.children_right))
-        probs.append(values[is_leaf][:, order].ravel())
 
-    def table(name: str, typecode: str, rows) -> str:
-        body = ",\n".join(f"    array({typecode!r}, {np.asarray(row).astype(DTYPES[typecode]).tobytes()!r})" for row in rows)
-        return f"{name} = (\n{body},\n)\n"
+        f_row = np.where(is_leaf, -1, tree.feature)
+        t_row = [_float32(v) for v in np.where(is_leaf, 0.0, tree.threshold)]
+        # A leaf stores its row index in the probability table in LEFT.
+        l_row = np.where(is_leaf, leaf_index, tree.children_left)
+        r_row = np.where(is_leaf, 0, tree.children_right)
+        p_row = values[is_leaf][:, order].ravel()
 
+        node_offsets.append(node_cursor)
+        leaf_offsets.append(leaf_cursor)
+        flat_feature.extend(int(v) for v in f_row)
+        flat_threshold.extend(t_row)
+        flat_left.extend(int(v) for v in l_row)
+        flat_right.extend(int(v) for v in r_row)
+        flat_probs.extend(float(np.float32(v)) for v in p_row)
+        node_cursor += len(f_row)
+        leaf_cursor += len(p_row) // n_classes
+
+    if node_cursor > 65535 or leaf_cursor > 65535:
+        raise ValueError("Forest exceeds uint16_t offset limit for ESP32 edge header.")
+
+    escaped_version = version.replace("\\", "\\\\").replace('"', '\\"')
+    synth_literal = "true" if synthetic else "false"
+    warn_line = (
+        "// WARNING: trained on SYNTHETIC development data. Not valid for the guideline.\n"
+        if synthetic
+        else ""
+    )
     header = (
-        "# Generated by airami.edge from the dashboard's trained classifier. Do not edit by hand:\n"
-        "# retrain on the dashboard, export again, then upload with: tools/deploy\n"
-        + ("# WARNING: trained on SYNTHETIC development data. Not valid for the guideline.\n" if synthetic else "")
-        + "from array import array\n\n"
-        f"MODEL_VERSION = {version!r}\n"
-        f"SYNTHETIC = {synthetic!r}\n"
-        f"LABELS = {tuple(LABELS)!r}\n"
-        f"FEATURES = {tuple(model.feature_names_in_)!r}\n"
-        f"N_TREES = {len(model.estimators_)}\n"
-        f"N_CLASSES = {len(LABELS)}\n\n"
+        "#pragma once\n"
+        "// Generated by airami.edge from the dashboard's trained classifier. Do not edit by hand:\n"
+        "// retrain on the dashboard, export again, then flash with: tools/deploy\n"
+        + warn_line
+        + "\n"
+        "#include <cstdint>\n\n"
+        '#include "classifier.h"\n\n'
+        "#define AIRAMI_HAS_EDGE_MODEL 1\n\n"
+        "namespace airami::edge_model {\n\n"
+        f'inline constexpr char MODEL_VERSION[] = "{escaped_version}";\n'
+        f"inline constexpr bool SYNTHETIC = {synth_literal};\n"
+        f"inline constexpr uint16_t N_TREES = {len(model.estimators_)};\n"
+        f"inline constexpr uint8_t N_CLASSES = {n_classes};\n\n"
     )
-    return (
-        header
-        + table("FEATURE", "b", feature)
-        + table("THRESHOLD", "f", threshold)
-        + table("LEFT", "h", left)
-        + table("RIGHT", "h", right)
-        + table("PROBS", "f", probs)
-        + RUNTIME
+    tables = (
+        _cpp_array("uint16_t", "TREE_NODE_OFFSET", [str(v) for v in node_offsets], per_line=10)
+        + "\n"
+        + _cpp_array("uint16_t", "TREE_LEAF_OFFSET", [str(v) for v in leaf_offsets], per_line=10)
+        + "\n"
+        + _cpp_array("int8_t", "FEATURE", [str(v) for v in flat_feature], per_line=16)
+        + "\n"
+        + _cpp_array("float", "THRESHOLD", [_cpp_float(v) for v in flat_threshold], per_line=8)
+        + "\n"
+        + _cpp_array("int16_t", "LEFT", [str(v) for v in flat_left], per_line=16)
+        + "\n"
+        + _cpp_array("int16_t", "RIGHT", [str(v) for v in flat_right], per_line=16)
+        + "\n"
+        + _cpp_array("float", "PROBS", [_cpp_float(v) for v in flat_probs], per_line=9)
     )
+    footer = (
+        "\n"
+        "inline constexpr ForestModel MODEL = {\n"
+        "    MODEL_VERSION,\n"
+        "    SYNTHETIC,\n"
+        "    N_TREES,\n"
+        "    N_CLASSES,\n"
+        "    FEATURE,\n"
+        "    THRESHOLD,\n"
+        "    LEFT,\n"
+        "    RIGHT,\n"
+        "    PROBS,\n"
+        "    TREE_NODE_OFFSET,\n"
+        "    TREE_LEAF_OFFSET,\n"
+        "};\n\n"
+        "}  // namespace airami::edge_model\n"
+    )
+    return header + tables + footer
 
 
 def export(model_dir: Path = MODEL_DIR, path: Path = EDGE_MODEL_PATH) -> Path:
@@ -117,6 +146,7 @@ def export(model_dir: Path = MODEL_DIR, path: Path = EDGE_MODEL_PATH) -> Path:
     metrics = load_metrics(model_dir)
     if model is None or metrics is None:
         raise ValueError("No trained classifier to export. Train one on the Model page first.")
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render(model, metrics["trained_at"], metrics["synthetic"]))
     return path
 
@@ -124,4 +154,4 @@ def export(model_dir: Path = MODEL_DIR, path: Path = EDGE_MODEL_PATH) -> Path:
 if __name__ == "__main__":
     written = export()
     print(f"Wrote {written} ({written.stat().st_size / 1024:.1f} KiB)")
-    print("Upload it with: tools/deploy   (from the firmware folder)")
+    print("Flash firmware with: tools/deploy   (from the repo root)")

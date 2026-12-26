@@ -1,12 +1,12 @@
 # Airami v3: Sistem IoT Pencegah Paparan Polusi Udara Dalam Ruang
 
 ![ESP32](https://img.shields.io/badge/ESP32-DevKit_C_V4-E7352C?style=flat-square&logo=espressif&logoColor=white)
-![MicroPython](https://img.shields.io/badge/MicroPython-v1.23%2B-2B5B84?style=flat-square&logo=python&logoColor=white)
+![C++](https://img.shields.io/badge/C%2B%2B17-PlatformIO-00599C?style=flat-square&logo=platformio&logoColor=white)
 ![MQTT](https://img.shields.io/badge/MQTT-TLS_8883-660066?style=flat-square&logo=mqtt&logoColor=white)
 ![Broker](https://img.shields.io/badge/Broker-EMQX-00B173?style=flat-square)
 ![Status](https://img.shields.io/badge/status-prototipe_hardware_karhutla-lightgrey?style=flat-square)
 
-Firmware **ESP32 DevKit C V4 (MicroPython)** untuk perangkat fisik yang memantau kualitas udara secara *real-time* dengan studi kasus mitigasi **Kebakaran Hutan dan Lahan (Karhutla)**. Versi v3 memakai model **Weighted Risk Score (WRS)** lima fitur relatif dari DHT11, LDR, dan MQ-2. Data ditampilkan di OLED, dikirim sebagai telemetri JSON via MQTT TLS ke EMQX Cloud, dan aktuator (LED, *buzzer*, **fan via MOSFET**, serta **ventilasi servo proporsional terbalik**) dikendalikan otomatis di sisi *edge*.
+Firmware **ESP32 DevKit C V4 (C++17 / PlatformIO)** untuk perangkat fisik yang memantau kualitas udara secara *real-time* dengan studi kasus mitigasi **Kebakaran Hutan dan Lahan (Karhutla)**. Versi v3 memakai model **Weighted Risk Score (WRS)** lima fitur relatif dari DHT11, LDR, dan MQ-2. Data ditampilkan di OLED, dikirim sebagai telemetri JSON via MQTT TLS ke EMQX Cloud, dan aktuator (LED, *buzzer*, **fan via MOSFET**, serta **ventilasi servo proporsional terbalik**) dikendalikan otomatis di sisi *edge*.
 
 > [!NOTE]
 > Proyek ini adalah bagian dari sistem *edge-AIoT* Airami yang terintegrasi dengan dasbor analitik Google Colab (*K-Means Clustering* & *Z-Score Anomaly*) serta kendali dua arah via Bot Telegram.
@@ -15,13 +15,13 @@ Firmware **ESP32 DevKit C V4 (MicroPython)** untuk perangkat fisik yang memantau
 
 ## Fitur Utama
 
-- **Model AI di Edge (Random Forest):** ESP32 mengklasifikasikan setiap pembacaan sendiri dengan model scikit-learn hasil training di [`airami-dashboard`](airami-dashboard/), diekspor ke `edge_model.py`. Aktuator mengikuti prediksi model, bukan aturan if-else, dan tetap berjalan tanpa WiFi.
+- **Model AI di Edge (Random Forest):** ESP32 mengklasifikasikan setiap pembacaan sendiri dengan model scikit-learn hasil training di [`airami-dashboard`](airami-dashboard/), diekspor ke `firmware/include/edge_model.h` (disimpan di Flash, 0 byte RAM heap). Aktuator mengikuti prediksi model, bukan aturan if-else, dan tetap berjalan tanpa WiFi.
 - **Fitur WRS v3 (5 Fitur):** Respons gas (`SG`), laju kenaikan gas (`SD`), suhu (`ST`), kelembapan (`SH`), dan penurunan cahaya (`SV`) menjadi masukan model. Skor WRS 0-100 tetap dihitung sebagai indeks pembanding.
 - **Filter Moving Average:** Penghalusan sinyal 5 sampel untuk meredam derau sensor.
 - **Kalibrasi Baseline Saat Boot:** Pemanasan heater MQ-2 selama 120 detik, lalu pengambilan baseline MQ-2 dan LDR di udara bersih.
-- **Debounce Prediksi:** Kenaikan status langsung diterapkan; penurunan status menunggu 2 prediksi berturut-turut agar servo dan buzzer tidak berkedip. Tanpa `edge_model.py`, firmware kembali ke klasifikasi WRS berhisteresis (`AMAN` < 30, `BERESIKO` 30-60, `BAHAYA` ≥ 60) dan menandainya di OLED (`WRS!`) serta telemetri.
+- **Debounce Prediksi:** Kenaikan status langsung diterapkan; penurunan status menunggu 2 prediksi berturut-turut agar servo dan buzzer tidak berkedip. Tanpa `edge_model.h`, firmware kembali ke klasifikasi WRS berhisteresis (`AMAN` < 30, `BERESIKO` 30-60, `BAHAYA` ≥ 60) dan menandainya di OLED (`WRS!`) serta telemetri.
 - **Ventilasi Proporsional Terbalik:** Servo terbuka penuh (180°) saat `AMAN`, menyempit (90°) saat `BERESIKO`, dan tertutup rapat (0°) saat `BAHAYA`.
-- **Fan Mitigasi:** Fan 5V/12V via MOSFET pada GPIO27 menyala saat `BAHAYA`.
+- **Fan Mitigasi:** Fan 5V/12V via MOSFET pada GPIO23 (sesuai `diagram.json` terbaru; dapat di-override ke GPIO27 via `airami_config.h`) menyala saat `BAHAYA`.
 - **Mode AUTO & MANUAL:** Logika berprioritas otomatis di sisi *edge* dengan *auto-timeout* 5 menit pada mode manual demi keamanan penghuni.
 - **Dasbor Streamlit ([`airami-dashboard`](airami-dashboard/)):** Data *real-time*, prediksi model, prakiraan 5 menit, perekaman dataset berlabel, training dan evaluasi model, asisten LLM, server MCP, serta mode simulasi.
 - **Bot Telegram Dua Arah (di dasbor):** Peringatan BAHAYA, *all clear*, dan peringatan dini dari prakiraan; `/status` untuk semua orang; perintah kendali (`/auto`, `/manual`, `/vent_open`, `/vent_close`, `/led_on`, `/led_off`) hanya untuk chat yang diizinkan.
@@ -60,7 +60,7 @@ WRS = 0.55*SG + 0.20*SD + 0.10*ST + 0.05*SH + 0.10*SV
 | LED hijau + resistor 220 Ω | A → GPIO, C → resistor → GND | D5 | 5 | Status AMAN |
 | Servo (ventilasi proporsional) | V+ / GND / PWM | 5V eksternal / GND bersama / D18 | 18 | PWM 50 Hz: 0° tertutup, 180° terbuka |
 | Buzzer pasif | 1 (GND) / 2 (sinyal) | GND / D19 | 19 | Digerakkan PWM 1500 Hz |
-| **Fan 5V/12V via MOSFET** | Gate / Source / Drain | D27 / GND / Fan− | 27 | Gunakan MOSFET logic-level, catu terpisah, dioda flyback, GND bersama |
+| **Fan 5V/12V via MOSFET** | Gate / Source / Drain | D23 / GND / Fan− | 23 | MOSFET logic-level, catu terpisah, dioda flyback, GND bersama (override `#define PIN_FAN 27` di `airami_config.h` bila papan fisik masih memakai D27) |
 
 > [!WARNING]
 > Pin GPIO ESP32 hanya tahan 3,3V. Keluaran AOUT MQ-2 dapat mencapai 5V, jadi hubungkan lewat pembagi tegangan (AOUT → 10k → D35 → 20k → GND). Servo dan fan jangan diberi daya dari pin 5V ESP32: gunakan catu terpisah, satukan GND, pasang kapasitor 470 µF di jalur daya servo, dan dioda flyback pada fan agar board tidak *reset*.
@@ -78,41 +78,37 @@ flowchart LR
     F --> O["OLED SSD1306"]
     F --> W["Fitur WRS v3 (SG, SD, ST, SH, SV)"]
     CAL["Pemanasan & kalibrasi baseline MQ-2/LDR saat boot"] --> W
-    W --> K["Model AI Random Forest (edge_model.py) + debounce"]
+    W --> K["Model AI Random Forest (edge_model.h) + debounce"]
     K --> A["Logika AUTO (Servo, Fan, LED, Buzzer)"]
     A --> L["LED Merah / Kuning / Hijau"]
     A --> Z["Buzzer Alarm"]
     A --> V["Servo Ventilasi (0° - 180°)"]
-    A --> N["Fan via MOSFET (GPIO27)"]
+    A --> N["Fan via MOSFET (GPIO23)"]
     F --> M["WiFi + MQTT TLS (Port 8883)"]
     M <--> B[("Broker EMQX Cloud")]
     B -- Telemetri JSON + prediksi --> C["Dasbor Streamlit (airami-dashboard)"]
     C -- Notifikasi & Kendali --> TG["Bot Telegram (API)"]
 ```
 
-## Menjalankan di ESP32
+## Menjalankan di ESP32 (C++ / PlatformIO)
 
-1. Pasang alat bantu dan *flash* firmware MicroPython v1.23 atau lebih baru ([ESP32_GENERIC](https://micropython.org/download/ESP32_GENERIC/)):
+Firmware C++ berada di [`firmware/`](firmware/) (PlatformIO + Arduino-ESP32). Model Random Forest (`firmware/include/edge_model.h`) dan Root CA bundle TLS (dibangun otomatis dari Mozilla/system CA store saat kompilasi via `scripts/build_crt_bundle.py`) disimpan langsung di **Flash (DROM)** sehingga memakai **0 byte RAM heap** untuk tabelnya, tidak perlu menyalin file `.crt` manual, dan tetap tahan terhadap rotasi CA.
 
-   ```bash
-   pipx install esptool
-   pipx install mpremote
-   esptool.py --chip esp32 --port /dev/ttyUSB0 erase_flash
-   esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 460800 write_flash -z 0x1000 ESP32_GENERIC-<versi>.bin
-   ```
-
-2. Salin `config.example.py` menjadi `config.py`, lalu isi WiFi, kredensial EMQX, dan `DHT_TYPE`. `config.py` sudah tercantum di `.gitignore`.
-3. Unduh sertifikat CA dari konsol EMQX Cloud (`emqxsl-ca.crt`) agar ESP32 memverifikasi broker. Jam ESP32 disinkronkan via NTP saat boot karena verifikasi sertifikat membutuhkannya.
-4. Unggah berkas ke board dan pantau log:
+1. Salin `firmware/include/airami_config.example.h` menjadi `firmware/include/airami_config.h`, lalu isi Wi-Fi, kredensial EMQX, `AIRAMI_DHT_TYPE`, dan `LDR_DARK_HIGH`.
+   - Default pin fan adalah **GPIO 23** (mengikuti `diagram.json` terbaru agar GPIO 27 bebas untuk I2S audio). Jika papan fisik masih memakai GPIO 27, tambahkan `#define PIN_FAN 27` di `firmware/include/airami_config.h`.
+2. Ekspor model Random Forest dari dasbor (tombol **Write edge_model.h to firmware** di halaman Model, atau jalankan `cd airami-dashboard && uv run python -m airami.edge`).
+3. Kompilasi dan unggah ke ESP32:
 
    ```bash
-   mpremote cp emqxsl-ca.crt :emqxsl-ca.crt
-   mpremote cp config.py :config.py
-   tools/deploy   # main.py + edge_model.py (model AI dari dasbor) dikompilasi ke .mpy, diunggah, lalu reset
-   mpremote repl
+   tools/deploy                     # kompilasi + flash firmware C++
+   pio device monitor -d firmware -b 115200
    ```
 
-   Jangan unggah `main.py` atau `edge_model.py` mentah: kompilasi di ESP32 menghabiskan RAM yang dibutuhkan TLS, sehingga koneksi MQTT gagal (`certificate is not correctly signed by the trusted CA`, `ENOMEM`, atau macet). `tools/deploy` memakai `mpy-cross` (dari PATH, atau lewat `uvx`) dan memasang `main.py` kecil di board yang menjalankan `firmware.mpy`.
+4. Untuk uji perangkat keras interaktif via Serial:
+
+   ```bash
+   tools/hwtest                     # flash [env:hwtest] dan buka CLI Serial (ketik 'help')
+   ```
 
 Saat boot, OLED menampilkan hitung mundur pemanasan MQ-2 selama 120 detik (`GAS_WARMUP_S`), lalu mengkalibrasi baseline gas dan cahaya. Nyalakan perangkat di udara bersih. MQ-2 baru sebaiknya di-*burn-in* 24 jam sebelum dipakai.
 
@@ -120,10 +116,9 @@ Bila port `/dev/ttyUSB0` tidak muncul, pastikan driver `cp210x` termuat (`lsmod 
 
 ## Menjalankan di Wokwi
 
-1. Buat proyek ESP32 MicroPython di [Wokwi](https://wokwi.com/) dan impor `diagram.json` serta `main.py`.
-2. Buat `config.py` di proyek Wokwi dengan `WIFI_SSID = "Wokwi-GUEST"`, `WIFI_PASS = ""`, kredensial EMQX, `MQTT_CA_FILE`, `DHT_TYPE = "DHT22"`, dan `LDR_DARK_HIGH = False`.
-3. Untuk uji tanpa cloud, isi kredensial apa adanya; koneksi MQTT akan gagal tetapi kontrol lokal (OLED, LED, servo, buzzer, fan) tetap berjalan.
-4. Setelah boot, geser slider MQ-2 ke atas untuk menaikkan `SG`/`SD`, turunkan cahaya LDR untuk menaikkan `SV`, dan ubah suhu/kelembapan DHT22 untuk `ST`/`SH`.
+1. Bangun berkas `.bin` dengan `tools/deploy --build-only` (mengatur `AIRAMI_DHT_TYPE 22`, `LDR_DARK_HIGH false`, `WIFI_SSID "Wokwi-GUEST"`, `WIFI_PASS ""` di `firmware/include/airami_config.h`), lalu gunakan `diagram.json` bersama ekstensi Wokwi untuk VS Code / PlatformIO.
+2. Untuk uji tanpa cloud, isi kredensial apa adanya; koneksi MQTT akan gagal tetapi kontrol lokal (OLED, LED, servo, buzzer, fan) tetap berjalan.
+3. Setelah boot, geser slider MQ-2 ke atas untuk menaikkan `SG`/`SD`, turunkan cahaya LDR untuk menaikkan `SV`, dan ubah suhu/kelembapan DHT22 untuk `ST`/`SH`.
 
 ## Dasbor Google Colab (lama)
 

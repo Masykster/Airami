@@ -12,7 +12,7 @@ from airami.ui import ACCENT, GRID_COLOR, page_header, style_figure
 page_header(
     "Machine Learning Pipeline",
     "ML Models",
-    "Train and evaluate the Random Forest classifier and 5-minute forecaster, then export edge_model.py for the ESP32.",
+    "Train and evaluate the Random Forest classifier and 5-minute forecaster, then export edge_model.h for the ESP32.",
 )
 st.markdown(
     "A scikit-learn **Random Forest** classifies each reading as AMAN, BERESIKO or BAHAYA from "
@@ -129,26 +129,24 @@ def show_classifier():
 
     st.subheader("Deploy to the ESP32")
     st.markdown(
-        "Exports this classifier as `edge_model.py` for MicroPython. The ESP32 then classifies every "
-        "reading itself and drives its LEDs, vent, fan and buzzer from the prediction, even offline."
+        "Exports this classifier as `firmware/include/edge_model.h` for the C++ ESP32 firmware. "
+        "The forest lives in Flash (0 bytes of heap) so the ESP32 drives its LEDs, vent, fan and "
+        "buzzer from the prediction even offline."
     )
     if metrics["synthetic"]:
         st.caption(":material/science: The export will carry the synthetic flag; the device prints a warning at boot.")
     source = render(ModelFile(MODEL_DIR / MODEL_FILE).load(), metrics["trained_at"], metrics["synthetic"])
     export_col, download_col = st.columns(2)
-    if export_col.button("Write edge_model.py next to the firmware", width="stretch"):
+    if export_col.button("Write edge_model.h to firmware", type="primary", width="stretch"):
+        EDGE_MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
         EDGE_MODEL_PATH.write_text(source)
         st.toast(f"Wrote {EDGE_MODEL_PATH}")
     download_col.download_button(
-        "Download edge_model.py", source.encode(), file_name="edge_model.py", mime="text/x-python", width="stretch"
+        "Download edge_model.h", source.encode(), file_name="edge_model.h", mime="text/x-c++hdr", width="stretch"
     )
     st.code(
-        "tools/deploy   # from the firmware folder: precompiles and uploads firmware + model, then resets",
+        "tools/deploy   # compiles C++ firmware + Flash-resident model via PlatformIO and uploads",
         language="bash",
-    )
-    st.caption(
-        "Upload precompiled `.mpy`, not the `.py` source: compiling on the ESP32 takes the RAM "
-        "the TLS connection to the broker needs."
     )
 
     st.subheader("Data cleaning")

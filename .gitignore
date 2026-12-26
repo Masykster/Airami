@@ -1,8 +1,10 @@
 # Kredensial lokal (jangan pernah di-commit)
 config.h
+firmware/include/airami_config.h
 
-# Artefak build Arduino
+# Artefak build Arduino & PlatformIO
 build/
+firmware/.pio/
 *.bin
 *.elf
 *.hex

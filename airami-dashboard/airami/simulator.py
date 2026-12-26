@@ -8,7 +8,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-# Firmware constants (main.py, AIRAMI v3) so simulated scores match the device's.
+# Firmware constants (firmware/include/params.h, AIRAMI v3) so simulated scores match the device's.
 TEMP_MIN_C, TEMP_MAX_C = 28.0, 45.0
 RH_WET, RH_DRY = 60.0, 20.0
 MQ2_BASELINE, MQ2_SPAN = 900.0, 1800.0
